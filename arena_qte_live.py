@@ -16,6 +16,8 @@ _QTE_EXPIRES = """CASE WHEN json_valid(payload)
     THEN CAST(json_extract(payload, '$.stages[0].expires') AS REAL) END"""
 _QTE_DUE_KEYS = f"""SELECT token,actor_id FROM arena_qte_flows
     WHERE scope=? AND ({_QTE_EXPIRES})<=?"""
+RAID_QTE_OPEN_BUFFER = 12
+RAID_QTE_SUBMIT_GRACE = 4
 
 
 def strike_count(skill):
@@ -341,6 +343,11 @@ class ArenaQteMixin:
                     else stage["strikes"] * (0.95 if stage["strikes"] > 1 else 2.8)
                 )
             stage.update(started=now, expires=now + duration + 8)
+            if flow["scope"] == "raid":
+                # Keep the simulation duration unchanged. Reserve the last few
+                # seconds for submitting a result, not starting new actions.
+                stage["play_until"] = now + duration + RAID_QTE_OPEN_BUFFER
+                stage["expires"] = stage["play_until"] + RAID_QTE_SUBMIT_GRACE
         self.connection.execute(
             "INSERT INTO arena_qte_flows VALUES(?,?,?,?) ON CONFLICT(scope,token,actor_id) DO UPDATE SET payload=excluded.payload",
             (
@@ -634,6 +641,8 @@ class ArenaQteMixin:
                 stage = flow['stages'][0]
                 if stage['actor'] != actor or stage['id'] != ident or not stage.get('casino_mode'):
                     raise ValueError('Это не твой текущий бросок.')
+                if time.time() >= stage.get('play_until', stage['expires']) and not stage.get('casino_result'):
+                    raise ValueError('Время мини-игры истекло.')
                 outcome = commit_account(self,scope,token,actor,stage,choice)
                 self._qte_save_locked(flow)
                 return outcome
@@ -700,30 +709,36 @@ class ArenaQteMixin:
                 self._qte_expire_locked("raid", token)
                 row = self._raid_row_locked(token)
                 if row["status"] != "active":
+                    if challenge_id and any(p['actor_id'] == actor for p in row['participants']):
+                        return dict(row, qte_submission='closed')
                     raise ValueError("Рейд завершён.")
                 data = json.loads(row["data_json"])
                 player = data["players"].get(str(actor))
+                if challenge_id and player:
+                    flow = self._qte_load_locked("raid", token, actor)
+                    if not flow or flow["stages"][0]["id"] != challenge_id:
+                        # Expired and repeated submissions are no-ops. Return
+                        # the authoritative raid, never apply them to a new stage.
+                        return dict(row, qte_submission='closed')
                 if (
                     not player
                     or player.get("withdrawn")
                     or player["fighter"]["hp"] <= 0
                 ):
                     raise ValueError("Ты не управляешь живым бойцом.")
-                flow = self._qte_load_locked("raid", token, actor)
                 if data.get('unified_version') == 3 and not challenge_id:
                     from arena_unified_store import raid
                     raid(self, row, actor, round_number, skill, target, choice_id)
                     return self._raid_row_locked(token)
                 if challenge_id:
-                    if not flow or flow["stages"][0]["id"] != challenge_id:
-                        raise ValueError("Мини-игра уже изменилась. Обнови рейд.")
                     self._qte_complete_locked(flow, proof)
                 elif skill == "surrender":
+                    flow = self._qte_load_locked("raid", token, actor)
                     if flow:
                         self._qte_delete_locked(flow)
                     self._arena_raid_action_locked(token, actor, round_number, skill)
                 else:
-                    if flow:
+                    if self._qte_load_locked("raid", token, actor):
                         raise ValueError("Сначала заверши текущую мини-игру.")
                     if (
                         type(round_number) is not int

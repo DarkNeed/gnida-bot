@@ -147,6 +147,7 @@ class EquipmentMixin(GearMerchantMixin):
                     if not isinstance(key,str) or key not in CATALOG or rank not in RANKS:raise ValueError('Неизвестный предмет или ранг.')
                     if CATALOG[key]['biome']=='nazarick':raise ValueError('Это снаряжение можно получить только за завершение Назарика.')
                     if CATALOG[key]['biome']=='mirror':raise ValueError('Это снаряжение можно получить только в Зеркальной пустоши.')
+                    if CATALOG[key]['biome']=='cult':raise ValueError('Эта реликвия доступна только в лавке культа.')
                     if RANKS.index(rank)>self._guild_hunter_locked(actor)['rank']:raise ValueError('Нужен соответствующий ранг гильдии.')
                     self._gear_material_locked(actor,rank,-40 if action=='craft' else -8)
                     self._gear_grant_locked(actor,key,rank,rarity)
@@ -165,6 +166,7 @@ class EquipmentMixin(GearMerchantMixin):
                         if self.connection.execute('SELECT 1 FROM gear_loadouts WHERE actor=? AND item=?',(actor,ident)).fetchone():raise ValueError('Вещь надета на одном из персонажей.')
                         if action=='sell':
                             if definition['biome']=='mirror':raise ValueError('Зеркальную вещь нельзя продать. Её можно разобрать.')
+                            if definition['biome']=='cult':raise ValueError('Реликвию культа нельзя продать. Её можно разобрать.')
                             if body.get('confirm') is not True:raise ValueError('Подтверди продажу вещи.')
                             price=public_item(item)['sell_price']
                             if type(body.get('price')) is not int or body['price']!=price:

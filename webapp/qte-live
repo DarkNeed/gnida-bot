@@ -7,6 +7,7 @@
   // one sound; redraws, exact blocks and aborted widgets cannot replay it.
   function damageFeedback(kind){let seen=0,last=-Infinity;return sim=>{const contacts=sim.contacts||[],fresh=contacts.slice(seen);seen=contacts.length;const hits=fresh.filter(c=>c.damage>0);if(!hits.length)return;const now=performance.now();if(now-last<90)return;last=now;try{window.ArenaAudio?.effect?.(kind==='attack'?(hits.some(c=>c.critical)?'critical':'qte_hit'):'qte_hurt');}catch{}};}
   function coverText(s){return s.cover?' · Отпрыск: '+s.cover.hp+' HP':'';}
+  function inputDeadline(challenge){return performance.now()+Math.max(0,((challenge.play_until??challenge.expires)-(challenge.server_now??Date.now()/1000))*1000);}
   function play(challenge,context){window.ArenaQTEWatch?.pause();return challenge.version===4?playCombined(challenge,context):challenge.casino_mode?playChance(challenge,context):challenge.version===3&&challenge.defense_mode==='block'?playBlock(challenge,context):challenge.version===2?playPatterns(challenge,context):playLegacy(challenge);}
   function playCombined(challenge,context){
     if(active)return Promise.reject(new Error('Другая мини-игра уже открыта.'));
@@ -23,7 +24,7 @@
       const unlock=QTETouch.lockViewport(cover),abort=new AbortController(),on=(e,n,f)=>e.addEventListener(n,f,{signal:abort.signal});
       const keys=new Set(),proof={ticks:Math.ceil(s.duration*120-1e-7),inputs:[]};let tick=0,last=0,accumulator=0,encoded='',angle=0,done=false,raf,watch,aim=null,canvasPointer=null;
       const touch=QTETouch.attach({canvas,stick:find('.qte-stick'),width:720,height:canvas.height,getPlayer:()=>s.block?{x:360,y:200}:s.player,isDefense:()=>true,onTouch:()=>cover.classList.add('qte-touch-mode')});
-      const deadline=performance.now()+Math.max(0,(challenge.expires-(challenge.server_now||Date.now()/1000))*1000);
+      const deadline=inputDeadline(challenge);
       const relay=window.ArenaQTEWatch?.source(challenge,context,()=>({tick,inputs:proof.inputs}));active={challenge:challenge.id};canvas.focus({preventScroll:true});
       function finish(failed=false){if(done)return;done=true;relay?.finish({abort:failed});cancelAnimationFrame(raf);clearInterval(watch);abort.abort();touch.destroy();releaseTimeline?.();cover.remove();unlock();active=null;previous?.isConnected&&previous.focus?.({preventScroll:true});resolve(failed?{abort:true}:proof);}
       function point(e){const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*720/r.width-360,y:(e.clientY-r.top)*canvas.height/r.height-canvas.height/2};}
@@ -50,7 +51,7 @@
       const widget=QTECasinoChance.mount(cover.querySelector('.casino-host'),challenge,choice=>context.casinoRoll(challenge.id,choice),()=>finish());
       function finish(){if(finished)return;finished=true;clearInterval(timer);widget.destroy();cover.remove();unlock();active=null;previous?.isConnected&&previous.focus?.({preventScroll:true});resolve(widget.committed?{casino_launch:true}:{abort:true});}
       cover.querySelector('.qte-abort').onclick=finish;
-      const deadline=performance.now()+Math.max(0,(challenge.expires-(challenge.server_now||Date.now()/1000))*1000);
+      const deadline=inputDeadline(challenge);
       const timer=setInterval(()=>{if(performance.now()>=deadline)finish();},200);
     });
   }
@@ -71,7 +72,7 @@
       const proof={ticks:Math.round(s.duration*120),inputs:[]};let tick=0,accumulator=0,last=0,lastInput='',lastAngle=0,done=false,raf,watch,aim=null,canvasPointer=null;
       const keys=new Set(),pointers=new Map();
       const touch=QTETouch.attach({canvas,stick:find('.qte-stick'),getPlayer:()=>s.player,isDefense:()=>true,width:720,height:400,onTouch:()=>cover.classList.add('qte-touch-mode')});
-      const deadline=performance.now()+Math.max(0,(challenge.expires-(challenge.server_now||Date.now()/1000))*1000);
+      const deadline=inputDeadline(challenge);
       active={challenge:challenge.id};canvas.focus({preventScroll:true});
       const relay=window.ArenaQTEWatch?.source(challenge,context,()=>({tick,inputs:proof.inputs}));
       function clear(){keys.clear();pointers.clear();aim=null;canvasPointer=null;touch.clear();}
@@ -150,7 +151,7 @@
       let tick=0,accumulator=0,last=0,done=false,keys=new Set(),pointers=new Map(),lastInput='',raf,watch;
       const proof=defense?{ticks:Math.round(sim.duration*120),inputs:[]}:{ticks:0,clicks:[]};
       const touch=window.QTETouch.attach({canvas,stick:find('.qte-stick'),getPlayer:()=>sim.player,isDefense:()=>defense,onTap:hit,onTouch:()=>cover.classList.add('qte-touch-mode')});
-      const deadline=performance.now()+Math.max(0,(challenge.expires-(challenge.server_now||Date.now()/1000))*1000);
+      const deadline=inputDeadline(challenge);
       active={challenge:challenge.id};
       const relay=window.ArenaQTEWatch?.source(challenge,context,()=>({tick,inputs:proof.inputs,clicks:proof.clicks}));
       function finish(failed=false){
@@ -226,7 +227,7 @@
       const touch=window.QTETouch.attach({canvas,stick:find('.qte-stick'),getPlayer:()=>sim.player,
         isDefense:()=>defense,onTap:hit,onTouch:()=>cover.classList.add('qte-touch-mode')});
       const proof=defense?{ticks:720,inputs:[]}:{ticks:0,clicks:[]};
-      const deadline=performance.now()+Math.max(0,(challenge.expires-(challenge.server_now||Date.now()/1000))*1000);
+      const deadline=inputDeadline(challenge);
       let raf,watch;
       function finish(failed=false) {
         if(done)return;done=true;cancelAnimationFrame(raf);clearInterval(watch);abort.abort();touch.destroy();

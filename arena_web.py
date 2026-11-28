@@ -499,7 +499,8 @@ async def _menu_view(db, chat: int, actor: int) -> dict:
 
 def create_arena_app(
     db, bot, token: str, changed=None, raid_changed=None, *, pets_payments_enabled=False,
-    rp_publisher=None, guild_publisher=None, report_error=None, record_asset=None
+    rp_publisher=None, guild_publisher=None, report_error=None, record_asset=None,
+    defer_raid_changed=None,
 ) -> web.Application:
     member_cache: OrderedDict[tuple[int, int], float] = OrderedDict()
 
@@ -757,11 +758,14 @@ def create_arena_app(
             participant = next(
                 (p for p in row["participants"] if p["actor_id"] == actor), None
             )
-            if participant:
+            if participant and participant["fighter_id"] != actor:
                 await require_member(bot, row["chat_id"], participant["fighter_id"])
+            challenge_id = body.get('challenge_id') if action == 'qte' else None
+            if action == 'qte' and (not isinstance(challenge_id, str) or not 0 < len(challenge_id) <= 128):
+                raise ValueError('Не указан корректный этап мини-игры.')
             row = await db.arena_interactive_raid(
                 row["token"], actor, int_field(body, "round"), body.get("skill"),
-                proof=body.get('proof'),challenge_id=body.get('challenge_id') if action=='qte' else None,
+                proof=body.get('proof'), challenge_id=challenge_id,
                 target=body.get('target'),
                 choice_id=body.get('choice_id'),
             )
@@ -790,9 +794,16 @@ def create_arena_app(
                 rp_template=body.get('rp_template'),
                 blessing_id=body.get('blessing_id'),
             )
-        if raid_changed:
+        # A Telegram edit can wait behind other raids or a network retry.
+        # Do not put it on the critical path for time-limited combat inputs.
+        deferred = (action in {'skill', 'qte'} and row.get('message_id') and
+                    defer_raid_changed and defer_raid_changed(row['token']))
+        if raid_changed and not deferred and row.get('message_id'):
             await raid_changed(row["token"])
-        return web.json_response(await raid_view(db, row, actor))
+        view = await raid_view(db, row, actor)
+        if row.get('qte_submission'):
+            view['qte_submission'] = row['qte_submission']
+        return web.json_response(view)
 
     async def get_mirror(request):
         run = await db.arena_mirror_get(request.match_info["token"], request[ACTOR])
@@ -1087,4 +1098,6 @@ def create_arena_app(
     register_nazarick(app,db,bot,ACTOR,require_member,read_member)
     from family_web import register_family
     register_family(app, db, bot, ACTOR, require_member, ROOT)
+    from cult_web import register_cults
+    register_cults(app, db, bot, ACTOR, require_member, ROOT)
     return app

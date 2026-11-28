@@ -35,6 +35,7 @@ from handlers.kingdom import create_kingdom_router
 from handlers.slave_finance import sweep_finance, create_finance_router
 from handlers.quick_duel import QuickDuelPublisher, create_quick_duel_router
 from handlers.family import create_family_router
+from handlers.cults import create_cult_router
 
 
 def pet_sales_enabled() -> bool:
@@ -130,6 +131,7 @@ async def main() -> None:
     dispatcher.include_router(create_message_activity_router(database))
     dispatcher.include_router(create_quick_duel_router(database, duel_publisher))
     dispatcher.include_router(create_family_router(database, bot, username, bool(webapp_url)))
+    dispatcher.include_router(create_cult_router(database, bot, username, bool(webapp_url)))
     dispatcher.include_router(create_franc_event_router(database))
     dispatcher.include_router(create_finance_router(database))
     dispatcher.include_router(create_enterprise_router(database))
@@ -265,6 +267,7 @@ async def main() -> None:
                 create_arena_app(database, bot, token, publisher.changed, publisher.raid_changed,
                                  pets_payments_enabled=pets_payments_enabled, rp_publisher=publisher.raids,
                                  guild_publisher=guild_publisher, report_error=errors.report,
+                                 defer_raid_changed=publisher.raids.defer,
                                  record_asset=cache_pressure.record_asset if cache_pressure else None)
             )
             await runner.setup()

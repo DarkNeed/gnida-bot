@@ -48,7 +48,15 @@ class RaidPublisher:
         self.lock = asyncio.Lock()
         self.signatures = {}
         self.retry_at = {}
+        self.pending = {}
         self.last_edit = 0.0
+
+    def defer(self, token):
+        """Coalesce combat edits into the existing sweep/retry queue."""
+        if token not in self.pending and len(self.pending) >= 256:
+            return False
+        self.pending[token] = None
+        return True
 
     @staticmethod
     def signature(row):
@@ -188,8 +196,12 @@ class RaidPublisher:
             loop = asyncio.get_running_loop()
             if self.retry_at.get(token, 0) > loop.time():
                 return
+            # Consume before reading the snapshot, not after a Telegram edit:
+            # a new combat result can enqueue a newer update during that edit.
+            self.pending.pop(token, None)
             row = await self.db.arena_raid_get(token)
             if not row["message_id"]:
+                self.retry_at.pop(token, None)
                 return
             signature = self.signature(row)
             if self.signatures.get(token) == signature:
@@ -225,9 +237,11 @@ class RaidPublisher:
 
     async def retry_pending(self):
         now = asyncio.get_running_loop().time()
-        for token, due in list(self.retry_at.items()):
-            if due <= now:
-                await self.changed(token)
+        due = [token for token, when in self.retry_at.items() if when <= now]
+        # Bound new combat edits per sweep so they do not monopolize timeouts.
+        due.extend(token for token in self.pending if token not in self.retry_at)
+        for token in due[:8]:
+            await self.changed(token)
 
 
 def create_raid_router(db, bot, enabled, publisher):

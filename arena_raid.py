@@ -262,6 +262,10 @@ class RaidMixin:
             rng = random.SystemRandom()
             now = raid_reward_now()
             day = raid_day(now)
+            eligible = [(key, p) for key, p in data['players'].items()
+                        if not p['withdrawn'] and not p['reward_blocked'] and p['manual_turns'] >= 2
+                        and self._raid_player_valid_locked(row, p)]
+            cult_party = tuple(p['actor_id'] for _, p in eligible)
             pool = [
                 ("skill", s.skill_id, s.rarity, s.name)
                 for s in BUILTIN_SKILLS.values()
@@ -274,15 +278,7 @@ class RaidMixin:
                 for p in BUILTIN_PASSIVES.values()
                 if p.skill_id not in DUNGEON_RELIC_IDS
             ]
-            for key, player in data["players"].items():
-                if (
-                    player["withdrawn"]
-                    or player["reward_blocked"]
-                    or player["manual_turns"] < 2
-                ):
-                    continue
-                if not self._raid_player_valid_locked(row, player):
-                    continue
+            for key, player in eligible:
                 table = "personal_profiles" if player["personal"] else "slave_profiles"
                 chat, fighter = row["chat_id"], player["fighter_id"]
                 boss_id = row.get("boss_id", "iron")
@@ -362,6 +358,9 @@ class RaidMixin:
                 data["rewards"][key] = dict(xp=xp, francs=francs, loot=loot, pet_rewards=pet_rewards,
                     full_reward=full_reward, reward_day=day, reward_available_at=available_at,
                     class_ticket=class_ticket,class_ticket_name=TICKET_NAME if class_ticket else '')
+                if full_reward:
+                    data['rewards'][key]['cult_contribution'] = self._cult_award_locked(chat, player['actor_id'], 'raid',
+                        started=data.get('cult_activity_started', row['created_at']), party=cult_party)
         self._raid_save_locked(row, data, "finished")
 
     def _raid_player_valid_locked(self, row, player):
@@ -756,6 +755,7 @@ class RaidMixin:
                         else:
                             data = create_raid_state(members, sources, classes, skills, row['boss_id'])
                         data['unified_version'] = 3
+                        data['cult_activity_started'] = time.time()
                         for player in data['players'].values():
                             player['character_slot']=1 if player['fighter'].get('rp_sandbox') else self._character_active_locked(player['actor_id'])
                         data['qte_modes']={str(p['actor_id']):self._qte_enabled_locked(p['actor_id']) for p in data['players'].values()}

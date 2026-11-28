@@ -119,10 +119,12 @@ _SPECS = (
  ('mirror','armor','mirror_mantle','Мантия стеклянного моря','magic_defense','immortal'),
  ('mirror','accessory','mirror_sigil','Перстень зазеркалья','max_hp','empty'),
  ('mirror','relic','mirror_hour','Час по ту сторону','speed','execution'),
+ ('cult','relic','cult_dawn','Реликварий первого света','max_hp','mercy'),
+ ('cult','relic','cult_eclipse','Печать глухого затмения','magic_attack','empty'),
 )
 CATALOG = {key:dict(key=key, biome=biome, slot=slot, name=name, main=main, effect=effect)
            for biome,slot,key,name,main,effect in _SPECS}
-EXCLUSIVE_BIOMES = frozenset(('nazarick','mirror'))
+EXCLUSIVE_BIOMES = frozenset(('nazarick','mirror','cult'))
 
 
 def item_stats(item):
@@ -137,7 +139,7 @@ def item_stats(item):
 
 def public_item(item):
     value=deepcopy(item); definition=CATALOG[item['key']];valuation=item_valuation(item)
-    sellable=definition['biome']!='mirror'
+    sellable=definition['biome'] not in {'mirror','cult'}
     value.update(definition, stats=item_stats(item), min_level=LEVELS[RANKS.index(item['rank'])],
                  rarity_name=LABELS[item['rarity']], effect_text=EFFECTS[definition['effect']] if item['rarity'] in ('epic','legendary') else '',
                  salvage=(2,3,5,8,12)[RARITIES.index(item['rarity'])],

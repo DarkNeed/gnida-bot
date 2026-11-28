@@ -965,7 +965,7 @@ function menuScreen(data){
   let body='<div class="tabs">'+button("Персонаж","tab:personal",page==="personal"?"selected":"")+'</div><div class="tabs">'+button("Инвентарь","tab:inventory",page==="inventory"?"selected":"")+button("Торговец","tab:merchant",page==="merchant"?"selected":"")+button("Рейды","tab:raids",page==="raids"?"selected":"")+'</div>';
   body+=button('⚒️ Кузница трактатов','tab:forge',page==='forge'||page==='forgeConfirm'?'primary':'');
   body+=button('🏆 Топ арены','tab:rankings',page==='rankings'?'primary':'');
-  body+='<div class="tabs arena-world-links">'+button('🗺️ Карта','kingdom')+button('🏹 Гильдия','guild')+'</div>';
+  body+='<div class="tabs arena-world-links">'+button('🗺️ Карта','kingdom')+button('🏹 Гильдия','guild')+(chat<0?button('✦ Культы','cults'):'')+'</div>';
   if(page==='forge'||page==='forgeConfirm')body+=forgeBody(data);
   else if(page==='rankings')body+=arenaLeaderboardBody(data.leaderboard);
   else if(page==="personal")body+=charactersBody(data)+profileCard(data.personal,"ЛИЧНЫЙ ПЕРСОНАЖ")+'<div class="note">Вызови любого: <b>/бой @участник</b> или ответом <b>/бой</b>. Персонаж и инвентарь общие для всех чатов. Можно добавить ставку: <b>/бой @участник 50</b>. Бои здесь не передают рабов.</div>';
@@ -1169,6 +1169,7 @@ app.addEventListener("click",async event=>{
   if(cmd==='equipment'){await openEquipment();return;}
   if(cmd==='kingdom'){await openKingdom(chat);return;}
   if(cmd==='guild'){await openGuild(chat);return;}
+  if(cmd==='cults'&&chat<0){location.replace('/cults?entry=cult_'+chat+location.hash);return;}
   if(cmd==='guildgear'){await openGuild(chat,'',false,true);return;}
   if(cmd==="menu"||cmd==="refresh"){closeEffect();statusViews=null;closeStats();if(demo){if(cmd==='menu')page='personal';startDemoMenu();return;}await openMenu();return;}
   if(cmd==='charactersbuy'){page='charactersPurchase';menuScreen(menu);return;}
@@ -1394,6 +1395,7 @@ async function boot(){
   const start=new URLSearchParams(location.search).get("tgWebAppStartParam")||tg?.initDataUnsafe?.start_param||"";
   try{
     if(/^family_-[1-9]\d{0,15}(?:_[a-z]+(?:_\d{1,16}){0,2})?$/.test(start)){location.replace('/family?entry='+encodeURIComponent(start)+location.hash);return;}
+    if(/^cult_-[1-9]\d{0,15}(?:_[0-9a-f]{16})?$/.test(start)){location.replace('/cults?entry='+encodeURIComponent(start)+location.hash);return;}
     if(start==='kingdom'||/^kingdom_-?\d+$/.test(start)){await openKingdom(start==='kingdom'?null:Number(start.slice(8)));return;}
     if(/^equipment_-?\d+$/.test(start)){await openEquipment(Number(start.slice(10)));return;}
     if(/^guildshop_-?\d+$/.test(start)){await openGuild(Number(start.slice(10)),'',false,true);return;}
@@ -1609,7 +1611,7 @@ body='<div class="raid-intent"><span class="eyebrow">'+esc(raidPhaseLabel(data))
       }else body+='<h3>Наблюдение за рейдом</h3><p class="muted">'+(own?'Твой боец выбыл. Отряд может продолжить бой.':'Ты зритель. Выбор действий доступен участникам отряда.')+'</p>';
       body+=(window.ArenaQTEWatch?.buttons('raid',data.token,data.qte_watch,Object.fromEntries(Object.values(d.players).map(p=>[p.actor_id,p.fighter.name])))||'')+'</div>';
     }else{
-      body+='<div class="card"><h2>'+esc(d.result)+'</h2>'+Object.entries(d.rewards).map(([key,r])=>'<p>'+esc(d.players[key].fighter.name)+': +'+r.francs+' ₣ · +'+r.xp+' XP'+(r.full_reward===false?' · повторная награда 20%':r.full_reward?' · полная награда':'')+(r.loot?' · 📜 '+esc(r.loot):'')+(r.class_ticket?' · 🎟️ '+esc(r.class_ticket_name):'')+(r.forge_seal?' · ⚒️ '+esc(r.forge_seal)+' +1':'')+'</p>').join('')+'</div>';
+      body+='<div class="card"><h2>'+esc(d.result)+'</h2>'+Object.entries(d.rewards).map(([key,r])=>'<p>'+esc(d.players[key].fighter.name)+': +'+r.francs+' ₣ · +'+r.xp+' XP'+(r.full_reward===false?' · повторная награда 20%':r.full_reward?' · полная награда':'')+(r.loot?' · 📜 '+esc(r.loot):'')+(r.class_ticket?' · 🎟️ '+esc(r.class_ticket_name):'')+(r.forge_seal?' · ⚒️ '+esc(r.forge_seal)+' +1':'')+(r.cult_contribution?' · культ +'+esc(r.cult_contribution):'')+'</p>').join('')+'</div>';
     }
     body+=(demo&&data.status==='active'?raidButton('Показать атаки · демо','preview','small'):'')+'<div class="card raid-log"><h3>Ход боя</h3>'+d.log.slice(-12).map(e=>'<p><small>Раунд '+e.round+'</small> <b>'+esc(e.actor_name||raidName(data,e.actor))+'</b>: '+esc(e.text)+(e.target&&e.target!==e.actor?' → '+esc(raidName(data,e.target)):'')+'</p>').join('')+'</div>';
     if(data.kind==='encounter'&&data.status==='active'&&data.is_master)body+='<div class="card"><h3>Управление мастера</h3><p class="muted">Досрочное завершение останавливает бой и текущие мини-игры. Наград нет.</p>'+raidButton('Завершить встречу','finish','danger')+'</div>';
@@ -1748,7 +1750,9 @@ async function receiveRaid(data){
       field.append(notice);setTimeout(()=>notice.remove(),nzEvent.nazarick_event==='reveal'?5000:2800);}
     return;
   }
-  if(!events.length){publish();return;}
+  // The server has already started the QTE clock. Never replay a backlog of
+  // combat animations before giving the player control of a live challenge.
+  if(data.qte?.challenge||!events.length){publish();return;}
   raidPlaying=true;
   try{
     const intentHeight=document.querySelector('.raid-intent')?.getBoundingClientRect().height||0;

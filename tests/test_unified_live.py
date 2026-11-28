@@ -1,6 +1,9 @@
 import json
+import math
+import time
 import unittest
 from copy import deepcopy
+from unittest.mock import AsyncMock, Mock, patch
 
 import test_arena
 from arena_engine import BUILTIN_SKILLS, FIGHTER_CLASSES, create_battle_state, stats_for
@@ -278,6 +281,29 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
     asyncTearDown=test_arena.ArenaStoreTests.asyncTearDown
     duel=test_arena.ArenaStoreTests.duel
 
+    async def test_deferred_chat_edit_keeps_newer_update_while_publishing(self):
+        from handlers.raids import RaidPublisher
+
+        row = await self.db.arena_raid_create(1, 10, 'lei_heng', silent=True)
+        token = row['token']
+        await self.db.arena_raid_set_message(token, 50)
+        publisher = RaidPublisher(self.db, self.bot, 'TestBot')
+        publisher.body = AsyncMock(return_value='Raid')
+
+        async def edit(*args, **kwargs):
+            await self.db.arena_raid_setup(token, 20, 'join')
+            publisher.defer(token)
+
+        self.bot.edit_message_text = AsyncMock(side_effect=edit)
+        self.assertTrue(publisher.defer(token))
+        await publisher.retry_pending()
+        self.assertIn(token, publisher.pending)
+        self.bot.edit_message_text.side_effect = None
+        publisher.last_edit = 0
+        await publisher.retry_pending()
+        self.assertNotIn(token, publisher.pending)
+        self.assertEqual(self.bot.edit_message_text.await_count, 2)
+
     async def test_pvp_revision_hidden_proofs_and_replay_rejection(self):
         from arena_web import battle_view
         row=await self.duel()
@@ -346,6 +372,85 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(e['actor']=='10' for e in q.clock(data)['pending']))
         public=await raid_view(self.db,row,10)
         self.assertNotEqual(ticket,public['data']['players']['10']['choice_id'])
+
+    async def raid_with_attack_qte(self):
+        from arena_raid_web import raid_view
+
+        row = await self.db.arena_raid_create(1, 10, 'lei_heng', silent=True)
+        token = row['token']
+        await self.db.arena_raid_setup(token, 10, 'join')
+        row = await self.db.arena_raid_setup(token, 10, 'start')
+        state = json.loads(row['data_json'])
+        fighter = state['players']['10']['fighter']
+        fighter['hp'] = fighter['stats']['max_hp'] = 10000
+        self.db.connection.execute('UPDATE arena_raids SET data_json=? WHERE token=?', (json.dumps(state), token))
+        self.db.connection.commit()
+        row = await self.db.arena_raid_get(token)
+        view = await raid_view(self.db, row, 10)
+        row = await self.db.arena_interactive_raid(
+            token, 10, view['data']['round'], 'bum_punch',
+            choice_id=view['data']['players']['10']['choice_id'],
+        )
+        stage = (await self.db.arena_qte_view('raid', token, 10))['challenge']
+        for _ in range(5):
+            if stage['kind'] == 'attack':
+                break
+            row = await self.db.arena_interactive_raid(token, 10, 0, proof=dict(abort=True), challenge_id=stage['id'])
+            stage = (await self.db.arena_qte_view('raid', token, 10))['challenge']
+        self.assertEqual(stage['kind'], 'attack')
+        return row, stage
+
+    async def test_raid_qte_accepts_valid_result_during_transport_grace(self):
+        from arena_qte_patterns import duration, HZ
+
+        row, stage = await self.raid_with_attack_qte()
+        token = row['token']
+        self.assertGreater(stage['expires'], stage['play_until'])
+        proof = dict(ticks=math.ceil(duration(stage) * HZ - 1e-7), clicks=[])
+        with patch('arena_qte_live.time.time', return_value=stage['started']):
+            with self.assertRaisesRegex(ValueError, 'ещё не могла завершиться'):
+                await self.db.arena_interactive_raid(token, 10, 0, proof=proof, challenge_id=stage['id'])
+        with patch('arena_qte_live.time.time', return_value=(stage['play_until'] + stage['expires']) / 2):
+            await self.db.arena_qte_refresh('raid', token)
+            result = await self.db.arena_interactive_raid(token, 10, 0, proof=proof, challenge_id=stage['id'])
+            self.assertNotIn('qte_submission', result)
+            current = await self.db.arena_qte_view('raid', token, 10)
+            duplicate = await self.db.arena_interactive_raid(token, 10, 0, proof=proof, challenge_id=stage['id'])
+            self.assertEqual(duplicate['qte_submission'], 'closed')
+            self.assertEqual(duplicate['revision'], result['revision'])
+            self.assertEqual(await self.db.arena_qte_view('raid', token, 10), current)
+
+    async def test_raid_http_resyncs_expired_qte_without_waiting_for_chat_edit(self):
+        from aiohttp.test_utils import TestClient, TestServer
+        from arena_web import create_arena_app
+
+        row, stage = await self.raid_with_attack_qte()
+        token = row['token']
+        await self.db.arena_raid_set_message(token, 50)
+        publish = AsyncMock()
+        defer = Mock(return_value=True)
+        client = TestClient(TestServer(create_arena_app(
+            self.db, self.bot, test_arena.TOKEN, raid_changed=publish, defer_raid_changed=defer,
+        )))
+        await client.start_server()
+        try:
+            with patch('arena_qte_live.time.time', return_value=stage['expires'] + 1):
+                headers = {'X-Telegram-Init-Data': test_arena.signed(10, int(time.time()))}
+                response = await client.post('/api/raid/' + token, headers=headers, json=dict(
+                    action='qte', challenge_id=stage['id'], proof=dict(abort=True),
+                ))
+                self.assertEqual(response.status, 200, await response.text())
+                view = await response.json()
+                self.assertEqual(view['qte_submission'], 'closed')
+                self.assertGreater(view['revision'], row['revision'])
+                result = await self.db.arena_qte_view('raid', token, 10)
+                self.assertEqual(view['qte'], result)
+                self.assertNotEqual((result or {}).get('challenge', {}).get('id'), stage['id'])
+            self.bot.get_chat_member.assert_awaited_once_with(1, 10)
+            defer.assert_called_once_with(token)
+            publish.assert_not_awaited()
+        finally:
+            await client.close()
 
     async def test_surrender_during_cast_finishes_only_once(self):
         row=await self.duel()

@@ -211,6 +211,8 @@ class ForgeMixin(ClassModulesMixin):
                     result = self._forge_roll(catalog, kind, odds)
                     self._arena_add_item_locked(chat, actor, kind, result["content_id"], result["rarity"])
                     notice = f"Выкован трактат «{result['name']}» · {RARITY_LABELS[result['rarity']]}. Он в инвентаре."
+                    if contribution := self._cult_award_locked(chat, actor, 'forge'):
+                        notice += f' Культ: +{contribution} вклада.'
                 else:
                     rows = [(self._arena_item_locked(chat, actor, i["id"]), i["quantity"]) for i in inputs]
                     if len({row['id'] for row,_ in rows}) != len(rows):

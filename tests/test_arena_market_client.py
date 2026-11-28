@@ -34,6 +34,15 @@ process.stdout.write(c.out||app.innerHTML);
             check=True,
         ).stdout
 
+    def test_raid_publishes_live_qte_before_replaying_events(self):
+        result = self.run_client("""
+          raidCurrent={token:'raid',data:{log:[{seq:1}]}};
+          raidScreen=(view,options)=>{out=options.hold?'animation':'qte:'+view.qte.challenge.id;};
+          receiveRaid(input);
+        """, dict(token='raid', data=dict(log=[dict(seq=2, after={})]),
+                  qte=dict(challenge=dict(id='ready'))))
+        self.assertEqual(result, 'qte:ready')
+
     def menu_data(self):
         return {
             "chat_id": 1,

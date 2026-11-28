@@ -183,7 +183,7 @@ class GuildMixin:
             p['character_slot']=self._character_active_locked(p['actor_id'])
             p['fighter']['name']=self.connection.execute('SELECT display_name FROM users WHERE chat_id=? AND user_id=?',(row['chat_id'],int(key))).fetchone()['display_name']
             if c.get('calibration'):self.connection.execute('UPDATE guild_hunters SET calibrated=1 WHERE actor_id=?',(int(key),))
-        d['players']=fighters;d['sources']=sources;d['nodes']=make_map(c,secrets.randbits(64))
+        d['players']=fighters;d['sources']=sources;d['nodes']=make_map(c,secrets.randbits(64));d['cult_activity_started']=time.time()
         d['position']='start' if c['kind']=='dungeon' else None
         row['status']='active';row['expires']=int(time.time())+RUN_SECONDS
         d['history'].append('Поход начат без ограничения попыток. Полная награда засчитывается только при победе. Снимки персонажей сохранены; здоровье между комнатами не восстанавливается автоматически.')
@@ -343,6 +343,8 @@ class GuildMixin:
     def _guild_settle_locked(self,row,won,reason,retreat=False):
         if row['status']!='active':return
         d=row['data'];c=d['contract'];results={}
+        cult_party = tuple(int(key) for key, p in d['players'].items()
+                           if not p.get('withdrawn') and not p.get('reward_blocked') and p.get('missed', 0) < 3)
         for actor in row['members']:
             old=self.connection.execute('SELECT result_json FROM guild_settlements WHERE run_id=? AND actor_id=?',(row['id'],actor)).fetchone()
             if old:results[str(actor)]=json.loads(old['result_json']);continue
@@ -403,6 +405,9 @@ class GuildMixin:
             if francs:self._add_francs_locked(row['chat_id'],actor,francs)
             result=dict(won=success,francs=francs,loot=loot,equipment_loot=equipment_loot,reward_mode=reward_mode,
                 full_reward=bool(success and full),reward_day=reward_mode['day'],reputation=reputation,rank=RANKS[h['rank']],rank_before=RANKS[rank_before])
+            if success and full and not c.get('calibration'):
+                result['cult_contribution'] = self._cult_award_locked(row['chat_id'], actor, 'guild',
+                    started=d.get('cult_activity_started', row['created']), party=cult_party)
             self.connection.execute('INSERT INTO guild_settlements VALUES(?,?,?)',(row['id'],actor,json.dumps(result,ensure_ascii=False)));results[str(actor)]=result
         row['status']='completed' if won else 'retreated' if retreat else 'failed'
         d.update(results=results,reason=reason,battle=None,pending=None,votes={},vote_deadline=0)
