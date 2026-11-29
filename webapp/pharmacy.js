@@ -125,22 +125,37 @@
     }).join('');
     return `<div class="split"><h2>Магазин</h2><span class="count wallet">${franc(data.francs)}</span></div><h3>Машинки</h3><div class="shelf">${equipment}</div><h3>Компоненты</h3><div class="shelf">${items}</div>`;
   }
+  function difficultyLabel(level) {
+    return level>=1?'максимальная':level>=.6?'высокая':level>0?'повышенная':'обычная';
+  }
+  function draftSummary() {
+    const config=data.workshop;
+    if(parts.length<2 || !config)return '';
+    const cost=parts.reduce((sum,id)=>sum+data.components[id].price,0);
+    const best=Math.floor(parts.reduce((sum,id)=>sum+data.components[id].quality,0)/parts.length);
+    const difficulty=Math.max(0,(cost-config.difficulty_start)/(config.difficulty_full-config.difficulty_start));
+    return `<div class="workshop-quote"><span><b>${franc(cost)}</b> сырьё · до <b>${best}%</b> качества</span><small class="${difficulty>0?'workshop-risk':''}">Сложность ${difficultyLabel(difficulty)}. Выкуп отбивает сырьё при ${config.break_even}% точности.</small></div>`;
+  }
   function board() {
     const owned=Object.entries(data.machines).filter(([,m])=>m.owned);
     const chooser=owned.map(([id,m])=>button(m.name,'machine',id,'',false,`aria-pressed="${machine===id}"`)).join('');
     const spriteList=Object.keys(data.components).filter(id=>available(id)>0);
     const loose=spriteList.map(id=>`<button class="loose" type="button" draggable="true" data-op="pick" data-key="${id}" aria-pressed="${picked===id}">${img(id)}<small>${esc(name(id))} <b>×${available(id)}</b></small></button>`).join('');
     const empty = owned.length?'Докупить оборудование':'Купить машинку';
+    const estimate=draftSummary();
+    const net=lastReceipt?.buyback-lastReceipt?.material_cost;
+    const economics=Number.isFinite(net)?`<div class="batch-economics">Точность ${lastReceipt.precision.toLocaleString('ru-RU')}% · выкуп партии ${franc(lastReceipt.buyback)}
+      <b class="${net>0?'positive':net<0?'negative':''}">${net>0?'+':net<0?'−':''}${franc(Math.abs(net))} к себестоимости</b></div>`:'';
     const sample = lastReceipt ? `<div class="batch-reveal${revealFresh?' batch-reveal--new':''}" role="status"><div class="batch-stamp">
       <span class="batch-caption">ПАРТИЯ ГОТОВА</span>${productImg(lastReceipt.product)}
       <strong>${esc(data.products[lastReceipt.product].name)}</strong><small>${lastReceipt.quality}% · +${lastReceipt.count} шт. в запасы</small>
-      </div></div>` : '';
+      </div>${economics}</div>` : '';
     if (!machine) return `<section class="workbench bench-empty"><h2>Пустой стол</h2><p>Поставь первую машинку. Выбрать можно в магазине.</p>${button(empty,'tab','shop','primary')}</section>`;
-    return `<div class="row" aria-label="Машинки на столе">${chooser}${owned.length<2?button(empty,'tab','shop','compact'):''}</div><section class="workbench free-table" aria-label="Рабочий стол">${sample}<div class="intake-area">${img(machine,'machine-sprite')}<button class="intake" type="button" data-op="feed" aria-label="Приёмник машинки" ${parts.length>=3?'disabled':''}>${parts.length}/3 · приёмник</button></div><div class="bench-feed"><div class="sequence">${parts.length?sequence(parts):'<small>Приёмник пуст</small>'}</div>${parts.length?button('Достать последний','undo','','compact'):''}</div><div class="bench-shelf">${loose||'<p class="muted">На столе не осталось сырья.</p>'}</div></section><div class="row bench-controls">${button(machine==='heat'?'Запустить варку':'Запустить пресс','start','','primary',parts.length<2)}${button('Журнал','tab','stock','compact')}</div><small>Перетащи 2–3 компонента прямо в приёмник. На телефоне — тап по предмету и по приёмнику. Порядок влияет на результат.</small>`;
+    return `<div class="row" aria-label="Машинки на столе">${chooser}${owned.length<2?button(empty,'tab','shop','compact'):''}</div><section class="workbench free-table" aria-label="Рабочий стол">${sample}<div class="intake-area">${img(machine,'machine-sprite')}<button class="intake" type="button" data-op="feed" aria-label="Приёмник машинки" ${parts.length>=3?'disabled':''}>${parts.length}/3 · приёмник</button></div><div class="bench-feed"><div class="sequence">${parts.length?sequence(parts):'<small>Приёмник пуст</small>'}</div>${parts.length?button('Достать последний','undo','','compact'):''}</div><div class="bench-shelf">${loose||'<p class="muted">На столе не осталось сырья.</p>'}</div></section><div class="row bench-controls">${button(machine==='heat'?'Запустить варку':'Запустить пресс','start','','primary',parts.length<2)}${button('Журнал','tab','stock','compact')}</div>${estimate}<small>Перетащи 2–3 компонента прямо в приёмник. На телефоне — тап по предмету и по приёмнику. Порядок влияет на результат.</small>`;
   }
   function live() {
     const s=data.stage, heat=s.mode==='heat';
-    return `<section class="workbench machine-game"><div class="split"><h2>${esc(data.machines[s.mode].name)}</h2><span class="stamp" id="machine-time"></span></div><div class="game-prop">${img(s.mode,'machine-sprite')}<div class="sequence">${sequence(s.parts)}</div></div><div class="meter" aria-hidden="true"><span class="target"></span><span class="needle"></span></div>${heat?'<div class="progress-track" role="progressbar" aria-label="Готовность" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>':'<div class="cycles">'+[1,2,3].map(n=>`<span data-stroke="${n-1}">${n} · —</span>`).join('')+'</div>'}<p id="machine-hint" class="muted"></p><button type="button" data-hold class="primary hold-control">${heat?'Удерживать нагрев':'Зажать рычаг'}</button><small>${heat?'Зажал — греется, отпустил — остывает. Заполнение идёт только в рабочей зоне.':'Зажми и отпусти в зелёной зоне. Один дожим на каждую из трёх попыток.'} На клавиатуре — пробел.</small><div class="row">${button('Выбросить партию','cancel','','compact')}${button('Повторить отправку','retry','','compact',false,'hidden')}</div></section>`;
+    return `<section class="workbench machine-game"><div class="split"><h2>${esc(data.machines[s.mode].name)}</h2><span class="stamp" id="machine-time"></span></div>${s.difficulty?`<small class="workshop-risk">Сложность ${difficultyLabel(s.difficulty)} · дорогая партия</small>`:''}<div class="game-prop">${img(s.mode,'machine-sprite')}<div class="sequence">${sequence(s.parts)}</div></div><div class="meter" aria-hidden="true"><span class="target"></span><span class="needle"></span></div>${heat?'<div class="progress-track" role="progressbar" aria-label="Готовность" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>':'<div class="cycles">'+[1,2,3].map(n=>`<span data-stroke="${n-1}">${n} · —</span>`).join('')+'</div>'}<p id="machine-hint" class="muted"></p><button type="button" data-hold class="primary hold-control">${heat?'Удерживать нагрев':'Зажать рычаг'}</button><small>${heat?'Зажал — греется, отпустил — остывает. Заполнение идёт только в рабочей зоне.':'Зажми и отпусти в зелёной зоне. Один дожим на каждую из трёх попыток.'} На клавиатуре — пробел.</small><div class="row">${button('Выбросить партию','cancel','','compact')}${button('Повторить отправку','retry','','compact',false,'hidden')}</div></section>`;
   }
   function render() {
     cancelAnimationFrame(raf);

@@ -2,6 +2,7 @@ import asyncio
 import json
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import time
 import unittest
@@ -14,7 +15,7 @@ from arena_web import create_arena_app, menu_view
 from handlers.pharmacy import create_pharmacy_router, scene_message
 from pharmacy import MACHINES, MATERIALS, PRICES, _reviewed_scenes, product_for
 from pharmacy_lab import challenge_for, initial, step, verdict
-from pharmacy_stock import BOOSTS, boost_for, set_pharmacy_boost
+from pharmacy_stock import BOOSTS, PharmacyStockMixin, _price, batch_buyback, boost_for, set_pharmacy_boost
 import test_arena
 
 
@@ -80,8 +81,8 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(receipt['count'], (2, 3))
         self.assertGreater(receipt['quality'], 30)
         self.assertLessEqual(receipt['quality'], 62)
-        self.assertEqual(len(again['lots']), 1)
-        self.assertEqual(again['lots'][0]['count'], receipt['count'])
+        self.assertEqual(sum(r['count'] for r in again['lots']), receipt['count'])
+        self.assertEqual(sum(r['buyback'] * r['count'] for r in again['lots']), receipt['buyback'])
         self.assertEqual(result['discoveries'][0]['parts'], parts)
         self.assertIsNone(again['stage'])
         self.assertEqual((await self.db.pharmacy_view(-200, 10))['lots'], [])
@@ -108,7 +109,8 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'Node is needed for replay parity')
     def test_workshop_simulations_match_exactly(self):
-        samples = [challenge_for(mode, parts) for mode in MACHINES for parts in (['paste','label'], ['ampoule','noise','label'])]
+        samples = [challenge_for(mode, parts, material_cost=sum(PRICES[part] for part in parts))
+                   for mode in MACHINES for parts in (['paste','label'], ['ampoule','noise','label'])]
         cases = []
         expected = []
         for c in samples:
@@ -315,13 +317,63 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(effect['until'], now)
 
     def test_press_imperfect_release_has_lower_quality_even_with_three_hits(self):
-        challenge = challenge_for('press', ['ampoule', 'ampoule'])
+        challenge = challenge_for('press', ['ampoule', 'ampoule'], material_cost=30_000)
         proof, _ = self.simulate(challenge)
         trial = dict(proof, input=[event.copy() for event in proof['input']])
         trial['input'][1][0] -= 1
         self.assertEqual(verdict(challenge, trial, 20_000), 'clean')
         self.assertEqual(verdict(challenge, proof, 20_000, precision=True), 1)
         self.assertLess(verdict(challenge, trial, 20_000, precision=True), 1)
+
+    def test_batch_return_matches_break_even_and_caps(self):
+        for cost, net50, net85, net100 in ((60,-9,11,21), (830,-130,145,291), (7800,-1226,530,1060),
+                                             (15030,-2362,1253,2506), (45000,-7071,2000,4000)):
+            self.assertEqual([batch_buyback(cost,p)-cost for p in (.5,.7,.85,1)], [net50,0,net85,net100])
+            self.assertEqual(batch_buyback(cost, 0), (45*cost+50)//100)
+
+    def test_old_lot_migration_preserves_quote(self):
+        conn = sqlite3.connect(':memory:')
+        self.addCleanup(conn.close)
+        conn.row_factory = sqlite3.Row
+        conn.executescript('''
+            CREATE TABLE pharmacy_lots(id INTEGER PRIMARY KEY, chat INTEGER, actor INTEGER,
+                product TEXT, quality INTEGER, count INTEGER, unit_cost INTEGER);
+            INSERT INTO pharmacy_lots VALUES(1,-100,10,'mephedrone',80,2,1000);
+        ''')
+        PharmacyStockMixin._connect_pharmacy_stock(SimpleNamespace(connection=conn))
+        PharmacyStockMixin._connect_pharmacy_stock(SimpleNamespace(connection=conn))
+        row = conn.execute('SELECT * FROM pharmacy_lots').fetchone()
+        self.assertEqual((row['id'], row['count'], row['buyback'], _price(row)), (1,2,-1,300))
+
+    async def test_premium_stage_is_server_priced_and_payout_survives_trade(self):
+        parts=['ampoule','label']
+        created = await self.db.pharmacy_action(self.chat,10,dict(op='start', machine='press', parts=parts, material_cost=0))
+        stage = created['stage']
+        self.assertEqual((stage['material_cost'], stage['difficulty'], stage['width']), (15030, 1, 42))
+        proof, _ = self.simulate(stage)
+        with patch('pharmacy.time.time', return_value=stage['started']+20):
+            done=await self.db.pharmacy_action(self.chat,10,dict(op='finish',id=stage['id'],proof=proof,buyback=1))
+        self.assertEqual((done['result']['precision'],done['result']['quality'],done['result']['buyback']), (100,79,17536))
+        self.assertEqual(sum(r['buyback'] * r['count'] for r in done['lots']), 17536)
+        self.assertEqual(sorted((r['count'],r['buyback']) for r in done['lots']), [(1,5846),(2,5845)])
+        lot=next(r for r in done['lots'] if r['buyback']==5846)
+        with self.db.connection:
+            self.db._add_francs_locked(self.chat, 20, 10)
+        offer=await self.db.pharmacy_offer(self.chat,10,20,None,lot['id'],10,5)
+        await self.db.pharmacy_resolve_offer(self.chat,20,offer['id'],True)
+        bought=(await self.db.pharmacy_view(self.chat,20))['lots'][0]
+        self.assertEqual(bought['buyback'],5846)
+        sold=await self.db.pharmacy_action(self.chat,20,dict(op='sell',id=bought['id'],nonce=secrets.token_hex(16)))
+        self.assertEqual((sold['francs'],sold['lots']),(5846,[]))
+
+    def test_expensive_heat_has_narrower_zone_but_can_still_finish(self):
+        parts=['ampoule','label']
+        stages=[challenge_for('heat',parts,material_cost=cost) for cost in (830,7800,15030)]
+        self.assertEqual([s['width'] for s in stages], [68,59,46])
+        self.assertEqual([s['goal'] for s in stages], [140,148,158])
+        proof, model=self.simulate(stages[-1])
+        self.assertEqual(model['progress'], stages[-1]['goal'])
+        self.assertGreaterEqual(verdict(stages[-1],proof,21_000,precision=True), .85)
 
     def test_quality_and_single_hp_snapshot(self):
         self.assertEqual({k: len(v) for k, v in _reviewed_scenes().items()}, dict.fromkeys(BOOSTS, 30))

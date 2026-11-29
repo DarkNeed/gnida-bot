@@ -5,17 +5,24 @@ import random
 
 STEP_MS = 50
 PREP_TICKS = 20
+DIFFICULTY_START_COST = 2500
+DIFFICULTY_FULL_COST = 15000
 
 
-def challenge_for(machine, parts):
+def challenge_for(machine, parts, *, material_cost=0):
     # Material order changes the result and tuning, not just the ingredient bill.
     offset = sum((i + 1) * sum(part.encode('ascii')) for i, part in enumerate(parts)) % 17
     rng = random.SystemRandom()
+    difficulty = min(1, max(0, (material_cost - DIFFICULTY_START_COST) /
+                               (DIFFICULTY_FULL_COST - DIFFICULTY_START_COST)))
+    extra = dict(material_cost=material_cost, difficulty=round(difficulty, 4))
     if machine == 'heat':
-        centers = [485 + offset * 4 + rng.randint(-28, 28) for _ in range(5)]
-        return dict(mode=machine, v=2, tick_ms=STEP_MS, prep=PREP_TICKS, limit=400, centers=centers, width=68,
-                    goal=140, push=17 + offset % 4, drop=14 + (offset % 3), surge=offset % 4)
-    push = 27 + offset % 6
+        drift = 28 + round(14 * difficulty)
+        centers = [485 + offset * 4 + rng.randint(-drift, drift) for _ in range(5)]
+        return dict(mode=machine, v=2, tick_ms=STEP_MS, prep=PREP_TICKS, limit=400, centers=centers,
+                    width=68 - round(22 * difficulty), goal=140 + round(18 * difficulty),
+                    push=17 + offset % 4, drop=14 + (offset % 3), surge=offset % 4 + round(2 * difficulty), **extra)
+    push = 27 + offset % 6 + round(2 * difficulty)
     # Every target center must be exactly reachable by a perfect release.
     centers = []
     value = speed = 0
@@ -25,7 +32,7 @@ def challenge_for(machine, parts):
         if 420 <= value <= 805:
             centers.append(value)
     return dict(mode=machine, v=2, tick_ms=STEP_MS, prep=PREP_TICKS, limit=251, cycle=77,
-                centers=[rng.choice(centers) for _ in range(3)], width=64, push=push)
+                centers=[rng.choice(centers) for _ in range(3)], width=64 - round(22 * difficulty), push=push, **extra)
 
 
 def initial(challenge):

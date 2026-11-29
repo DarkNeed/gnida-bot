@@ -1,6 +1,7 @@
 """Lots, francs and timed game effects for the chat pharmacy."""
 
 import json
+import math
 import re
 import secrets
 import time
@@ -10,6 +11,7 @@ LEGACY_QUALITY = {'rough': 25, 'standard': 60, 'clean': 85}
 SALE_TTL = 600
 MAX_PRICE = 10_000_000
 MAX_WALLET = 2**63 - 1
+BREAK_EVEN = .70
 # stat, arena label, low/high bonus %, low/high duration in seconds
 BOOSTS = {
     'melatrakhin': ('evasion', 'Уклонение', 4, 12, 600, 3_600),
@@ -22,8 +24,21 @@ BOOSTS = {
 
 
 def _price(row):
-    # Even a flawless craft returns at most 35% of the ingredients per unit.
+    if row['buyback'] >= 0:
+        return row['buyback']
+    # Old lots have no recorded precision and keep the price they shipped with.
     return max(1, row['unit_cost'] * (10 + row['quality'] // 4) // 100)
+
+
+def batch_buyback(cost, precision):
+    """Quote the entire craft, never one dose. A transfer does not reprice it."""
+    precision = min(1, max(0, precision))
+    if precision <= BREAK_EVEN:
+        amount = cost * (.45 + .55 * precision / BREAK_EVEN)
+    else:
+        ceiling = min(.35 * cost, 1000 + .20 * max(0, cost - 7500), 4000)
+        amount = cost + ceiling * (precision - BREAK_EVEN) / (1 - BREAK_EVEN)
+    return math.floor(amount + .5 + 1e-9)
 
 
 def boost_for(product, quality, now):
@@ -76,7 +91,8 @@ class PharmacyStockMixin:
             CREATE TABLE IF NOT EXISTS pharmacy_lots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL, actor INTEGER NOT NULL,
                 product TEXT NOT NULL, quality INTEGER NOT NULL, count INTEGER NOT NULL,
-                unit_cost INTEGER NOT NULL, CHECK(count >= 0), CHECK(quality BETWEEN 0 AND 100));
+                unit_cost INTEGER NOT NULL, buyback INTEGER NOT NULL DEFAULT -1,
+                CHECK(count >= 0), CHECK(quality BETWEEN 0 AND 100));
             CREATE INDEX IF NOT EXISTS pharmacy_lots_owner ON pharmacy_lots(chat,actor);
             CREATE INDEX IF NOT EXISTS pharmacy_lots_variant ON pharmacy_lots(chat,actor,product,quality,unit_cost);
             CREATE TABLE IF NOT EXISTS pharmacy_offers (
@@ -89,6 +105,8 @@ class PharmacyStockMixin:
                 actor INTEGER PRIMARY KEY, product TEXT NOT NULL, quality INTEGER NOT NULL,
                 started REAL NOT NULL, expires REAL NOT NULL);
         ''')
+        if 'buyback' not in {r[1] for r in self.connection.execute('PRAGMA table_info(pharmacy_lots)')}:
+            self.connection.execute('ALTER TABLE pharmacy_lots ADD COLUMN buyback INTEGER NOT NULL DEFAULT -1')
 
     def _pharmacy_boost_locked(self, actor, now=None):
         now = time.time() if now is None else now
@@ -105,15 +123,23 @@ class PharmacyStockMixin:
                 DO UPDATE SET product=excluded.product,quality=excluded.quality,started=excluded.started,expires=excluded.expires''',
                 (actor, product, quality, now, boost_for(product, quality, now)['until']))
 
-    def _pharmacy_add_locked(self, chat, actor, product, quality, count, unit_cost):
+    def _pharmacy_add_locked(self, chat, actor, product, quality, count, unit_cost, *, buyback=-1):
         old = self.connection.execute('''SELECT id FROM pharmacy_lots
-            WHERE chat=? AND actor=? AND product=? AND quality=? AND unit_cost=? LIMIT 1''',
-            (chat, actor, product, quality, unit_cost)).fetchone()
+            WHERE chat=? AND actor=? AND product=? AND quality=? AND unit_cost=? AND buyback=? LIMIT 1''',
+            (chat, actor, product, quality, unit_cost, buyback)).fetchone()
         if old:
             self.connection.execute('UPDATE pharmacy_lots SET count=count+? WHERE id=?', (count, old['id']))
         else:
-            self.connection.execute('INSERT INTO pharmacy_lots(chat,actor,product,quality,count,unit_cost) VALUES(?,?,?,?,?,?)',
-                                    (chat, actor, product, quality, count, unit_cost))
+            self.connection.execute('INSERT INTO pharmacy_lots(chat,actor,product,quality,count,unit_cost,buyback) VALUES(?,?,?,?,?,?,?)',
+                                    (chat, actor, product, quality, count, unit_cost, buyback))
+
+    def _pharmacy_add_batch_locked(self, chat, actor, product, quality, count, cost, total_buyback):
+        price, remainder = divmod(total_buyback, count)
+        # Separate equal-quality doses by the rounding remainder so every quote
+        # remains fixed even if one dose is sold to another player.
+        self._pharmacy_add_locked(chat, actor, product, quality, count - remainder, cost // count, buyback=price)
+        if remainder:
+            self._pharmacy_add_locked(chat, actor, product, quality, remainder, cost // count, buyback=price + 1)
 
     def _pharmacy_migrate_locked(self, player):
         if player['doses'] == '{}':
@@ -217,7 +243,7 @@ class PharmacyStockMixin:
                             raise ValueError('В кошельке этого чата не хватает франков.')
                         self._pharmacy_credit_locked(chat, row['seller'], row['price'])
                         self._pharmacy_remove_locked(row['lot'])
-                        self._pharmacy_add_locked(chat, actor, row['product'], row['quality'], 1, lot['unit_cost'])
+                        self._pharmacy_add_locked(chat, actor, row['product'], row['quality'], 1, lot['unit_cost'], buyback=lot['buyback'])
                         status = 'sold'
                 self.connection.execute('UPDATE pharmacy_offers SET status=? WHERE id=?', (status, offer_id))
                 return dict(row) | {'status': status}

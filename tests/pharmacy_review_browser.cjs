@@ -77,6 +77,7 @@ const path = 'output/pharmacy-design-review';
     const stamp = view.locator('.batch-reveal--new .batch-stamp');
     await stamp.waitFor({timeout: 18_000});
     assert.match(await stamp.innerText(), /ПАРТИЯ ГОТОВА.*Депрессанты.*в запасы/s);
+    assert.match(await view.locator('.batch-economics').innerText(), /Точность 0%.*54 ₣.*−66 ₣/s);
     assert.equal(await stamp.evaluate(e => getComputedStyle(e).animationName), 'batch-mark-in');
     await page.waitForTimeout(650);
     await page.screenshot({path: path + '/batch.png'});
@@ -95,6 +96,15 @@ const path = 'output/pharmacy-design-review';
     await view.getByRole('heading', {name: 'Готовые препараты'}).waitFor();
     await view.locator('[data-op=tab][data-key=table]').click();
     assert.equal(await view.locator('.batch-reveal').count(), 0);
+    for (const id of ['ampoule', 'label']) {
+      await view.locator('[data-op=pick][data-key='+id+']').click();
+      await view.locator('[data-op=feed]').click();
+    }
+    const quote=await view.locator('.workshop-quote').innerText();
+    assert.match(quote, /15\s030 ₣.*максимальная.*70%/s);
+    await view.locator('[data-op=start]').click();
+    await view.getByText('Сложность максимальная · дорогая партия', {exact:true}).waitFor();
+    await view.locator('[data-op=cancel]').click();
     console.log('Stock, detail, lowest unreserved lot, reveal and click-to-dismiss OK');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

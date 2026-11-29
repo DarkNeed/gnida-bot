@@ -88,6 +88,10 @@ body{background:#100b19}
 .batch-stamp small{color:#291840;font-size:.78rem;font-weight:700;text-align:center}
 .batch-caption{font-size:.62rem;font-weight:800;letter-spacing:.19em;color:#492959}
 .batch-stamp .product-sprite,.batch-stamp .product-placeholder{width:110px;height:79px;filter:drop-shadow(0 6px 5px #3b145862)}
+.workshop-quote,.batch-economics{display:grid;gap:3px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:#21192cef;font-size:.8rem}
+.batch-economics{margin-top:5px;text-align:center}
+.batch-economics .positive{color:#acf0cb}.batch-economics .negative,.workshop-risk{color:#ffc7a7}
+.machine-game .workshop-risk{color:#ffc7a7}
 .batch-reveal--new .batch-stamp{animation:batch-mark-in .62s cubic-bezier(.18,.86,.23,1.12) both}
 .batch-reveal--new .product-sprite,.batch-reveal--new .product-placeholder{animation:batch-product-in .45s .12s ease-out both}
 @keyframes batch-mark-in{from{opacity:0;transform:translateY(-10px) scale(.76) rotate(-5deg)}to{opacity:1;transform:translateY(0) scale(1) rotate(0)}}

@@ -9,8 +9,8 @@ import re
 import secrets
 import time
 
-from pharmacy_lab import challenge_for, verdict
-from pharmacy_stock import LEGACY_QUALITY, PharmacyStockMixin
+from pharmacy_lab import DIFFICULTY_FULL_COST, DIFFICULTY_START_COST, challenge_for, verdict
+from pharmacy_stock import BREAK_EVEN, LEGACY_QUALITY, PharmacyStockMixin, batch_buyback
 
 COMPONENTS = {
     'label': ('Пустой блистер', 30, 'Инструкция потеряна. Побочные эффекты на месте.', 'form', 'Приёмник щёлкает. Это тара.'),
@@ -221,6 +221,8 @@ class PharmacyMixin(PharmacyStockMixin):
                     stock_limit=STOCK_LIMIT, francs=money[0] if money else 0,
                     stock=dict(dict.fromkeys(MATERIALS, 0), **json.loads(player['materials'])),
                     lots=self._pharmacy_lots_locked(chat, actor, now), stage=stage,
+                    workshop=dict(difficulty_start=DIFFICULTY_START_COST, difficulty_full=DIFFICULTY_FULL_COST,
+                                  break_even=int(BREAK_EVEN*100)),
                     server_now=now, result=result)
 
     def _pharmacy_buy_locked(self, chat, actor, body, stock, now):
@@ -290,7 +292,8 @@ class PharmacyMixin(PharmacyStockMixin):
                             raise ValueError('Не хватает сырья. Проверь запасы.')
                         for part, count in needed.items():
                             stock[part] -= count
-                        challenge = dict(challenge_for(machine, parts), parts=parts)
+                        raw_cost = sum(PRICES[p] for p in parts)
+                        challenge = dict(challenge_for(machine, parts, material_cost=raw_cost), parts=parts)
                         self.connection.execute('UPDATE pharmacy_players SET materials=? WHERE chat=? AND actor=?', (json.dumps(stock), chat, actor))
                         self.connection.execute('''INSERT INTO pharmacy_batches VALUES(?,?,?,?,?,?,NULL) ON CONFLICT(chat,actor)
                             DO UPDATE SET ident=excluded.ident,recipe=excluded.recipe,challenge=excluded.challenge,started=excluded.started,result=NULL''',
@@ -314,14 +317,17 @@ class PharmacyMixin(PharmacyStockMixin):
                         ceiling = sum(MATERIAL_QUALITY[part] for part in parts) / len(parts)
                         quality = int(ceiling * precision + 1e-9)
                         count = 1 + int(precision >= .5) + int(precision >= .85)
-                        self._pharmacy_add_locked(chat, actor, product, quality, count, sum(PRICES[p] for p in parts) // count)
+                        raw_cost = active['material_cost'] if 'material_cost' in active else sum(PRICES[p] for p in parts)
+                        buyback = batch_buyback(raw_cost, precision)
+                        self._pharmacy_add_batch_locked(chat, actor, product, quality, count, raw_cost, buyback)
                         sequence = json.dumps(active['parts'], separators=(',', ':'))
                         self.connection.execute('''INSERT INTO pharmacy_discoveries VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat,actor,machine,parts)
                             DO UPDATE SET product=excluded.product,quality=excluded.quality,found=excluded.found''',
                             (chat, actor, active['mode'], sequence, product, quality, now))
                         self.connection.execute('''DELETE FROM pharmacy_discoveries WHERE chat=? AND actor=? AND rowid NOT IN
                             (SELECT rowid FROM pharmacy_discoveries WHERE chat=? AND actor=? ORDER BY found DESC LIMIT 24)''', (chat, actor, chat, actor))
-                        result = dict(product=product, machine=active['mode'], parts=active['parts'], quality=quality, count=count)
+                        result = dict(product=product, machine=active['mode'], parts=parts, quality=quality, count=count,
+                                      material_cost=raw_cost, buyback=buyback, precision=round(precision*100, 2))
                     self.connection.execute('UPDATE pharmacy_batches SET result=? WHERE chat=? AND actor=?', (json.dumps(result), chat, actor))
                 else:
                     raise ValueError('Неизвестное действие.')
