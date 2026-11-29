@@ -1100,4 +1100,6 @@ def create_arena_app(
     register_family(app, db, bot, ACTOR, require_member, ROOT)
     from cult_web import register_cults
     register_cults(app, db, bot, ACTOR, require_member, ROOT)
+    from pharmacy_web import register_pharmacy
+    register_pharmacy(app, db, bot, ACTOR, require_member, ROOT)
     return app

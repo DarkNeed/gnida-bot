@@ -1,0 +1,325 @@
+"""Fictional chat pharmacy. Inventory, production and replies are scoped to a group."""
+
+import json
+from collections import Counter
+import random
+import re
+import secrets
+import time
+
+from pharmacy_lab import challenge_for, verdict
+
+COMPONENTS = {
+    'label': ('Пустой блистер', 30, 'Инструкция потеряна. Побочные эффекты на месте.', 'form', 'Приёмник щёлкает. Это тара.'),
+    'paste': ('Серая паста', 90, '«Не для внутреннего применения». Написано внутри.', 'calm', 'Шум стихает, даже если раньше его не было.'),
+    'powder': ('Чёрный осадок', 220, 'Единственное, что осталось после проверки.', 'void', 'На дне остаётся пятно, на котором не держится свет.'),
+    'gum': ('Мёртвая жвачка', 450, 'Вкус держится дольше, чем гарантия на человека.', 'calm', 'Прилипает намертво, потом стыдливо отваливается.'),
+    'syrup': ('Просроченный сироп', 800, 'Срок вышел. Сироп отказывается.', 'awake', 'В приёмнике начинается шумная перепалка.'),
+    'wax': ('Больничный воск', 1500, 'Пахнет коридором, в котором тебе сказали подождать.', 'form', 'Меняет форму, а характер оставляет прежним.'),
+    'tablet': ('Бракованная таблетка', 2800, 'Сработала на отделе контроля качества.', 'awake', 'Приёмник вздрагивает и требует делать перерыв.'),
+    'noise': ('Шум в таблетках', 5000, 'Открывай тихо: он и так злой.', 'awake', 'Изнутри кто-то убавляет звук, но не получается.'),
+    'fridge': ('Жидкость из холодильника', 9000, 'Кто-то подписал «моё». Мы не стали выяснять, кто.', 'void', 'Изнутри холодно. Снаружи — неловко.'),
+    'ampoule': ('Последняя ампула', 15000, 'В отделении их было две. Первая объясняет, почему эта последняя.', 'void', 'Машинка ненадолго перестаёт дышать.'),
+}
+MATERIALS = {k: v[0] for k, v in COMPONENTS.items()}
+PRICES = {k: v[1] for k, v in COMPONENTS.items()}
+MACHINES = {
+    'heat': dict(name='Варочная установка', price=2200, desc='Не выключается, если смотреть с осуждением.'),
+    'press': dict(name='Пресс «Убедительная форма»', price=3800, desc='Сжимает вещество и занижает ожидания.'),
+}
+STOCK_LIMIT = 16
+PRODUCTS = {
+    'melatrakhin': dict(name='Мелатрахин', note='Для тех, кому стыдно спать трезвым свидетелем.'),
+    'sovestin': dict(name='Совестин', note='От навязчивого желания написать бывшим. Заменяет его другими желаниями.'),
+    'necroglycine': dict(name='Некроглицин', note='Для бесед с людьми, которые уже передумали отвечать.'),
+    'otpusk': dict(name='Отпускол', note='Отдохнуть можно. Вернуться — по согласованию.'),
+    'delay': dict(name='Отсрочин', note='Не отменяет последствия. Переносит их на рабочее время.'),
+}
+QUALITY = {'clean': ('Чистая', 3, 12, 6), 'standard': ('Обычная', 2, 22, 5), 'rough': ('Кривая', 1, 42, 4)}
+QUALITY_ALIASES = {
+    'clean': ('чистая', 'чистый', 'чистое'),
+    'standard': ('обычная', 'обычный', 'обычное'),
+    'rough': ('кривая', 'кривой', 'кривое'),
+}
+LAB_TTL = 120
+
+# In each scene, the second string is a shot description, not an image attachment.
+SCENES = {
+    'melatrakhin': {
+        'normal': (
+            ('Ты наконец-то уснул с человеком, которому доверяешь. Утром выяснилось, что это манекен из секс-шопа. Из вас двоих только он не пожалел.', 'Манекен на краю кровати смотрит в окно. В пепельнице — твои планы на отношения.'),
+            ('Ночной кошмар попросил перенести встречу на четверг: у него выгорание. Теперь у тебя будильник на два часа ночи и созвон с демоном из отдела кадров.', 'Одинокий ноутбук. На заставке видеозвонка — «Вы в комнате ожидания».'),
+            ('Ты выключил телефон и впервые за год выспался. Утром оказалось, что это всё ещё тот же вечер. Понедельник просто отказался отпускать тебя без объяснительной.', 'Часы показывают 23:59. На кухонном календаре заклеены все вторники.'),
+        ),
+        'side': (
+            ('Ты написал бывшим «я изменился». Манекен взял телефон и ответил за всех: «К сожалению, нет».', 'Синяя подсветка экрана. У манекена теперь очки и доступ к переписке.'),
+            ('Вместо снов тебе показали рекламную паузу из собственной жизни. Судя по отзывам, даже на распродаже её никто не купил.', 'Телеэкран с крупным «−90%». Пульт лежит в закрытом гробу.'),
+        ),
+        'rare': (
+            ('Во сне ты получил премию «За отсутствие тревоги». Медаль забрали, как только ты спросил, не перепутали ли они победителя.', 'Торжественный зал. Аплодирует только человек с твоей фотографией на бейдже.'),
+            ('Ты проспал ровно восемь часов. Кто-то другой всё это время отвечал с твоего телефона. Теперь тебя повысили, простили и пригласили на чужой развод.', 'Утреннее окно. На тумбочке: ключ, приглашение в суд и «спасибо за вчера».'),
+        ),
+    },
+    'sovestin': {
+        'normal': (
+            ('В три ночи совесть постучала в дверь. Ты не открыл. Она просунула под дверь распечатку твоих сообщений за 2018 год и ушла, насвистывая.', 'Тёмная прихожая. Из-под двери тянется длинная бумажная лента.'),
+            ('Ты решил закрыть все гештальты. Один оказался ломбардом и вернул тебе заложенное достоинство. Без коробки и с трещиной.', 'Тусклая витрина. Между кольцом и дрелью стоит ценник «Почти не пользовались».'),
+            ('Ты составил список людей, перед которыми надо извиниться. Бот предложил убрать повторы. Из списка остался ты и один табурет.', 'Кухонный стол. Табурет сидит напротив с выражением «не сейчас».'),
+        ),
+        'side': (
+            ('Вместо совести пришёл её адвокат. Попросил больше не звонить, а все извинения направлять через канцелярию, в двух экземплярах.', 'Мокрый зонт у двери. На визитке: «Вина, стыд и партнёры».'),
+            ('У тебя проснулась эмпатия к мебели. Диван попросил не рассказывать ему больше о личной жизни: он видел достаточно.', 'Диван отвёрнут к стене. На подлокотнике лежит записка «Это не из-за тебя. Хотя нет».'),
+        ),
+        'rare': (
+            ('Совесть согласилась на очную ставку. Ты явился. Она дозвонилась твоему начальнику и взяла отгул по семейным обстоятельствам.', 'Пустой кабинет. На двух стульях таблички «Обвиняемый» и «Работает из дома».'),
+            ('Ты искренне простил себя. Тишина продержалась пять секунд, пока из шкафа не спросили: «А согласие второй стороны у вас есть?»', 'Дверца шкафа приоткрыта. Изнутри торчит печать с надписью «Отказано».'),
+        ),
+    },
+    'necroglycine': {
+        'normal': (
+            ('Ты позвонил в морг уточнить, свободен ли столик на двоих. «На одного уже занят. Второй пока спрашивает».', 'Тусклая стойка регистрации. На табличке «Живая очередь» слово «живая» зачёркнуто.'),
+            ('На твоих похоронах наконец открыли микрофон. Первым выступил сосед: «Жаль, конечно. А перфоратор он так и не вернул».', 'Над портретом висит лента. Рядом курьер с чеком за аренду перфоратора.'),
+            ('Ты предложил смерти сходить на свидание. Она отказала: «Мне нравится, когда люди сами приходят ко мне».', 'Тёмный бар. Два стакана, один из них зарезервирован на неопределённый срок.'),
+        ),
+        'side': (
+            ('Записался на групповую терапию с призраками. Во время круга поддержки выяснилось, что ты один пришёл со своими проблемами, а остальные — за депозитом.', 'Пластиковые стулья. В центре одинокая кружка с надписью «Я пережил встречу».'),
+            ('Морг прислал оценку обслуживания. Ты поставил три звезды: «Холодно, все молчат». В ответ поставили тебе две: «Слишком много движений».', 'Телефон на железном подносе. Система просит оценить опыт повторно.'),
+        ),
+        'rare': (
+            ('Твоя посмертная речь случайно попала не на ту церемонию. Теперь в другом районе тебя помнят как отличного человека. Там, где тебя знали, пока воздерживаются.', 'Два одинаковых портрета в разных рамках. На одном поверх имени приклеен стикер «Сойдёт».'),
+            ('Смерть прислала тебе договор. Мелким шрифтом: «К отпеванию допускается только подписка без рекламы». Ты согласился на пробный период и выжил.', 'Кабинка банка. На табло «Ваш номер ещё не подошёл» мерцает слово «ещё».'),
+        ),
+    },
+    'otpusk': {
+        'normal': (('Ты взял отпуск на свой счёт. Счёт посмотрел на тебя и ушёл в отпуск раньше.', 'Шезлонг у закрытого банкомата. В гнезде для карты песок.'),),
+        'side': (('Начальник пожелал хорошего отдыха. По интонации стало ясно: это и есть выходное пособие.', 'Пустой бейдж и открытка «Отдыхай. Не возвращайся». '),),
+        'rare': (('Ты сверил билеты. Обратный рейс существует, но в него пускают только людей, которые ничего не поняли на отдыхе.', 'Табло рейсов. В графе назначения — тот же самый офис.'),),
+    },
+    'delay': {
+        'normal': (('У тебя кончилось время. Курьер попросил расписаться, что ты получил его в полном объёме.', 'Картонная коробка. На наклейке «Вскрыть вчера».'),),
+        'side': (('Фраза «давай обсудим завтра» наконец сработала. Ни у кого в чате больше не наступает завтра.', 'Десять будильников с одной и той же датой. Самый новый уже в пыли.'),),
+        'rare': (('Суд отложил конец света на понедельник. В понедельник он тоже оказался на удалёнке.', 'Календарь лежит вверх ногами. В кабинете горит лампа, людей нет.'),),
+    },
+}
+
+
+def recipe_key(name):
+    key = name.strip().casefold()
+    return next((i for i, item in PRODUCTS.items() if key in (i, item['name'].casefold())), None)
+
+
+def take_choice(name):
+    parts = name.strip().rsplit(maxsplit=1)
+    if len(parts) == 2:
+        value = parts[-1].casefold()
+        grade = next((key for key, names in QUALITY_ALIASES.items() if value in (key, *names)), None)
+        if grade:
+            return recipe_key(parts[0]), grade
+    return recipe_key(name), None
+
+
+def product_for(machine, parts):
+    lead = next((p for p in parts if COMPONENTS[p][3] != 'form'), parts[0])
+    if lead == 'fridge' and machine == 'heat':
+        return 'otpusk'
+    if lead == 'ampoule' and machine == 'press':
+        return 'delay'
+    return {
+        'heat': {'calm': 'melatrakhin', 'awake': 'sovestin', 'void': 'necroglycine', 'form': 'sovestin'},
+        'press': {'calm': 'melatrakhin', 'awake': 'necroglycine', 'void': 'sovestin', 'form': 'melatrakhin'},
+    }[machine][COMPONENTS[lead][3]]
+
+
+class PharmacyMixin:
+    def _connect_pharmacy(self):
+        self.connection.executescript('''
+            CREATE TABLE IF NOT EXISTS pharmacy_players (
+                chat INTEGER NOT NULL, actor INTEGER NOT NULL, materials TEXT NOT NULL, doses TEXT NOT NULL,
+                restock_at INTEGER NOT NULL, last_use REAL NOT NULL DEFAULT 0,
+                last_message INTEGER NOT NULL DEFAULT 0, last_scene TEXT NOT NULL DEFAULT '', PRIMARY KEY(chat,actor));
+            CREATE TABLE IF NOT EXISTS pharmacy_batches (
+                chat INTEGER NOT NULL, actor INTEGER NOT NULL, ident TEXT NOT NULL, recipe TEXT NOT NULL,
+                challenge TEXT NOT NULL, started REAL NOT NULL, result TEXT, PRIMARY KEY(chat,actor));
+            CREATE TABLE IF NOT EXISTS pharmacy_chat_limits (chat INTEGER PRIMARY KEY, last_use REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS pharmacy_purchases (
+                chat INTEGER NOT NULL, actor INTEGER NOT NULL, nonce TEXT NOT NULL, item TEXT NOT NULL,
+                quantity INTEGER NOT NULL, cost INTEGER NOT NULL, bought INTEGER NOT NULL, PRIMARY KEY(chat,actor,nonce));
+            CREATE TABLE IF NOT EXISTS pharmacy_machines (
+                chat INTEGER NOT NULL, actor INTEGER NOT NULL, machine TEXT NOT NULL, PRIMARY KEY(chat,actor,machine));
+            CREATE TABLE IF NOT EXISTS pharmacy_discoveries (
+                chat INTEGER NOT NULL, actor INTEGER NOT NULL, machine TEXT NOT NULL, parts TEXT NOT NULL,
+                product TEXT NOT NULL, quality TEXT NOT NULL, found REAL NOT NULL, PRIMARY KEY(chat,actor,machine,parts));
+        ''')
+
+    def _pharmacy_player_locked(self, chat, actor):
+        self.connection.execute('INSERT OR IGNORE INTO pharmacy_players(chat,actor,materials,doses,restock_at) VALUES(?,?,?,?,0)',
+                                (chat, actor, json.dumps(dict.fromkeys(MATERIALS, 0)), '{}'))
+        return self.connection.execute('SELECT * FROM pharmacy_players WHERE chat=? AND actor=?', (chat, actor)).fetchone()
+
+    def _pharmacy_batch_locked(self, chat, actor):
+        return self.connection.execute('SELECT * FROM pharmacy_batches WHERE chat=? AND actor=?', (chat, actor)).fetchone()
+
+    @staticmethod
+    def _pharmacy_active(row, now):
+        if row and row['result'] is None and now < row['started'] + LAB_TTL:
+            stage = json.loads(row['challenge'])
+            if stage.get('v') == 2:
+                return stage
+        return None
+
+    def _pharmacy_owns(self, chat, actor, machine):
+        return self.connection.execute('SELECT 1 FROM pharmacy_machines WHERE chat=? AND actor=? AND machine=?',
+                                       (chat, actor, machine)).fetchone() is not None
+
+    def _pharmacy_view_locked(self, chat, actor, now, result=None):
+        player = self._pharmacy_player_locked(chat, actor)
+        row = self._pharmacy_batch_locked(chat, actor)
+        challenge = self._pharmacy_active(row, now)
+        stage = dict(id=row['ident'], started=row['started'], **challenge) if challenge else None
+        shop = {key: dict(name=item[0], price=item[1], desc=item[2], reaction=item[4]) for key, item in COMPONENTS.items()}
+        machines = {key: dict(item, owned=self._pharmacy_owns(chat, actor, key)) for key, item in MACHINES.items()}
+        discoveries = [dict(machine=x[0], parts=json.loads(x[1]), product=x[2], quality=x[3]) for x in self.connection.execute(
+            'SELECT machine,parts,product,quality FROM pharmacy_discoveries WHERE chat=? AND actor=? ORDER BY found DESC LIMIT 16', (chat, actor))]
+        money = self.connection.execute('SELECT balance FROM franc_balances WHERE chat_id=? AND user_id=?', (chat, actor)).fetchone()
+        return dict(components=shop, machines=machines, products=PRODUCTS, discoveries=discoveries,
+                    stock_limit=STOCK_LIMIT, francs=money[0] if money else 0, grades={key: val[0] for key, val in QUALITY.items()},
+                    grade_stats={key: dict(count=val[1], side=val[2], rare=val[3]) for key, val in QUALITY.items()},
+                    stock=dict(dict.fromkeys(MATERIALS, 0), **json.loads(player['materials'])), doses=json.loads(player['doses']), stage=stage,
+                    server_now=now, result=result)
+
+    def _pharmacy_buy_locked(self, chat, actor, body, stock, now):
+        item, quantity, nonce = body.get('item'), body.get('quantity'), body.get('nonce')
+        if not isinstance(item, str) or item not in PRICES and item not in MACHINES or type(quantity) is not int or not 1 <= quantity <= STOCK_LIMIT:
+            raise ValueError('Выбери компонент и число штук от 1 до 16.')
+        equipment = item in MACHINES
+        if not isinstance(nonce, str) or not re.fullmatch('[0-9a-f]{32}', nonce):
+            raise ValueError('Обнови меню перед покупкой.')
+        old = self.connection.execute('SELECT item,quantity,cost FROM pharmacy_purchases WHERE chat=? AND actor=? AND nonce=?',
+                                      (chat, actor, nonce)).fetchone()
+        if old:
+            if (old['item'], old['quantity']) != (item, quantity):
+                raise ValueError('Этот номер покупки уже использован.')
+            return dict(bought=item, quantity=quantity, cost=old['cost'])
+        if equipment and (quantity != 1 or self._pharmacy_owns(chat, actor, item)):
+            raise ValueError('Машинку можно купить только один раз.')
+        if not equipment and stock[item] + quantity > STOCK_LIMIT:
+            raise ValueError(f'На складе можно держать до {STOCK_LIMIT} штук одного компонента.')
+        cost = MACHINES[item]['price'] if equipment else PRICES[item] * quantity
+        debit = self.connection.execute('UPDATE franc_balances SET balance=balance-? WHERE chat_id=? AND user_id=? AND balance>=?',
+                                        (cost, chat, actor, cost))
+        if not debit.rowcount:
+            raise ValueError('Не хватает франков в кошельке этого чата.')
+        if equipment:
+            self.connection.execute('INSERT INTO pharmacy_machines VALUES(?,?,?)', (chat, actor, item))
+        else:
+            stock[item] += quantity
+            self.connection.execute('UPDATE pharmacy_players SET materials=? WHERE chat=? AND actor=?', (json.dumps(stock), chat, actor))
+        self.connection.execute('DELETE FROM pharmacy_purchases WHERE chat=? AND actor=? AND bought<?', (chat, actor, int(now) - 7 * 86400))
+        self.connection.execute('INSERT INTO pharmacy_purchases VALUES(?,?,?,?,?,?,?)', (chat, actor, nonce, item, quantity, cost, int(now)))
+        return dict(bought=item, quantity=quantity, cost=cost)
+
+    async def pharmacy_view(self, chat, actor):
+        async with self._lock:
+            with self.connection:
+                return self._pharmacy_view_locked(chat, actor, time.time())
+
+    async def pharmacy_action(self, chat, actor, body):
+        if not isinstance(body, dict) or not isinstance(op := body.get('op'), str):
+            raise ValueError('Некорректное действие.')
+        async with self._lock:
+            with self.connection:
+                now = time.time()
+                player = self._pharmacy_player_locked(chat, actor)
+                row = self._pharmacy_batch_locked(chat, actor)
+                stock = dict(dict.fromkeys(MATERIALS, 0), **json.loads(player['materials']))
+                result = None
+                active = self._pharmacy_active(row, now)
+                if op == 'buy':
+                    result = self._pharmacy_buy_locked(chat, actor, body, stock, now)
+                elif op == 'start':
+                    machine, parts = body.get('machine'), body.get('parts')
+                    if not isinstance(machine, str) or machine not in MACHINES or not self._pharmacy_owns(chat, actor, machine):
+                        raise ValueError('Сначала купи эту машинку в магазине.')
+                    if not isinstance(parts, list) or not 2 <= len(parts) <= 3 or any(not isinstance(p, str) or p not in MATERIALS for p in parts):
+                        raise ValueError('Загрузи 2–3 компонента в приёмник.')
+                    if active:
+                        if (active['mode'], active['parts']) != (machine, parts):
+                            raise ValueError('Сначала заверши или брось текущую партию.')
+                    else:
+                        needed = Counter(parts)
+                        if any(stock[part] < count for part, count in needed.items()):
+                            raise ValueError('Не хватает сырья. Проверь запасы.')
+                        for part, count in needed.items():
+                            stock[part] -= count
+                        challenge = dict(challenge_for(machine, parts), parts=parts)
+                        self.connection.execute('UPDATE pharmacy_players SET materials=? WHERE chat=? AND actor=?', (json.dumps(stock), chat, actor))
+                        self.connection.execute('''INSERT INTO pharmacy_batches VALUES(?,?,?,?,?,?,NULL) ON CONFLICT(chat,actor)
+                            DO UPDATE SET ident=excluded.ident,recipe=excluded.recipe,challenge=excluded.challenge,started=excluded.started,result=NULL''',
+                            (chat, actor, secrets.token_hex(10), product_for(machine, parts), json.dumps(challenge), now))
+                elif op in ('finish', 'cancel'):
+                    ident = body.get('id')
+                    if not isinstance(ident, str) or not re.fullmatch('[0-9a-f]{20}', ident) or not row or row['ident'] != ident:
+                        raise ValueError('Эта партия уже сменилась. Обнови страницу.')
+                    if row['result'] is not None:
+                        result = json.loads(row['result'])
+                    elif not active:
+                        raise ValueError('Партия остыла. Начни новую.')
+                    elif op == 'cancel':
+                        result = dict(cancelled=True)
+                    else:
+                        product = row['recipe']
+                        quality = verdict(active, body.get('proof'), int((now - row['started']) * 1000))
+                        count = QUALITY[quality][1]
+                        doses = json.loads(player['doses'])
+                        grades = doses.setdefault(product, {})
+                        grades[quality] = grades.get(quality, 0) + count
+                        self.connection.execute('UPDATE pharmacy_players SET doses=? WHERE chat=? AND actor=?', (json.dumps(doses), chat, actor))
+                        sequence = json.dumps(active['parts'], separators=(',', ':'))
+                        self.connection.execute('''INSERT INTO pharmacy_discoveries VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat,actor,machine,parts)
+                            DO UPDATE SET product=excluded.product,quality=excluded.quality,found=excluded.found''',
+                            (chat, actor, active['mode'], sequence, product, quality, now))
+                        self.connection.execute('''DELETE FROM pharmacy_discoveries WHERE chat=? AND actor=? AND rowid NOT IN
+                            (SELECT rowid FROM pharmacy_discoveries WHERE chat=? AND actor=? ORDER BY found DESC LIMIT 24)''', (chat, actor, chat, actor))
+                        result = dict(product=product, machine=active['mode'], parts=active['parts'], quality=quality, count=count)
+                    self.connection.execute('UPDATE pharmacy_batches SET result=? WHERE chat=? AND actor=?', (json.dumps(result), chat, actor))
+                else:
+                    raise ValueError('Неизвестное действие.')
+                return self._pharmacy_view_locked(chat, actor, now, result)
+
+    async def pharmacy_take(self, chat, actor, name, *, message_id=None):
+        async with self._lock:
+            with self.connection:
+                now = time.time()
+                player = self._pharmacy_player_locked(chat, actor)
+                group = self.connection.execute('SELECT last_use FROM pharmacy_chat_limits WHERE chat=?', (chat,)).fetchone()
+                if (now < player['last_use'] + 18 or group and now < group[0] + 3 or
+                    message_id is not None and message_id <= player['last_message']):
+                    return None  # Quiet cooldown; don't spam the group about spam.
+                self.connection.execute('UPDATE pharmacy_players SET last_use=?,last_message=MAX(last_message,?) WHERE chat=? AND actor=?',
+                                        (now, message_id or 0, chat, actor))
+                self.connection.execute('INSERT INTO pharmacy_chat_limits VALUES(?,?) ON CONFLICT(chat) DO UPDATE SET last_use=excluded.last_use', (chat, now))
+                key, selected = take_choice(name)
+                if not key:
+                    return dict(error='Напиши /принять и название препарата из запасов. Пример: /принять Совестин.')
+                doses = json.loads(player['doses'])
+                grades = doses.get(key, {})
+                if selected:
+                    quality = selected if grades.get(selected, 0) else None
+                else:
+                    quality = next((grade for grade in ('rough', 'standard', 'clean') if grades.get(grade, 0)), None)
+                if not quality:
+                    if selected:
+                        return dict(error=f'«{PRODUCTS[key]["name"]}»: нет штук этого качества — {QUALITY[selected][0].lower()}.')
+                    return dict(error=f'«{PRODUCTS[key]["name"]}» закончился. Сделай партию в /аптека.')
+                grades[quality] -= 1
+                rng = random.SystemRandom()
+                _, _, side_chance, rare_chance = QUALITY[quality]
+                roll = rng.randrange(100)
+                kind = 'rare' if roll < rare_chance else 'side' if roll < rare_chance + side_chance else 'normal'
+                scenes = SCENES[key][kind]
+                indices = [i for i in range(len(scenes)) if f'{key}:{kind}:{i}' != player['last_scene']]
+                index = rng.choice(indices or list(range(len(scenes))))
+                self.connection.execute('UPDATE pharmacy_players SET doses=?,last_scene=? WHERE chat=? AND actor=?',
+                                        (json.dumps(doses), f'{key}:{kind}:{index}', chat, actor))
+                story, caption = scenes[index]
+                return dict(name=PRODUCTS[key]['name'], quality=QUALITY[quality][0], story=story, caption=caption, kind=kind)

@@ -36,6 +36,7 @@ from handlers.slave_finance import sweep_finance, create_finance_router
 from handlers.quick_duel import QuickDuelPublisher, create_quick_duel_router
 from handlers.family import create_family_router
 from handlers.cults import create_cult_router
+from handlers.pharmacy import create_pharmacy_router
 
 
 def pet_sales_enabled() -> bool:
@@ -132,6 +133,7 @@ async def main() -> None:
     dispatcher.include_router(create_quick_duel_router(database, duel_publisher))
     dispatcher.include_router(create_family_router(database, bot, username, bool(webapp_url)))
     dispatcher.include_router(create_cult_router(database, bot, username, bool(webapp_url)))
+    dispatcher.include_router(create_pharmacy_router(database, username, bool(webapp_url)))
     dispatcher.include_router(create_franc_event_router(database))
     dispatcher.include_router(create_finance_router(database))
     dispatcher.include_router(create_enterprise_router(database))

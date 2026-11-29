@@ -1396,6 +1396,7 @@ async function boot(){
   try{
     if(/^family_-[1-9]\d{0,15}(?:_[a-z]+(?:_\d{1,16}){0,2})?$/.test(start)){location.replace('/family?entry='+encodeURIComponent(start)+location.hash);return;}
     if(/^cult_-[1-9]\d{0,15}(?:_[0-9a-f]{16})?$/.test(start)){location.replace('/cults?entry='+encodeURIComponent(start)+location.hash);return;}
+    if(/^pharm_-[1-9]\d{0,15}$/.test(start)){location.replace('/pharmacy?entry='+encodeURIComponent(start)+location.hash);return;}
     if(start==='kingdom'||/^kingdom_-?\d+$/.test(start)){await openKingdom(start==='kingdom'?null:Number(start.slice(8)));return;}
     if(/^equipment_-?\d+$/.test(start)){await openEquipment(Number(start.slice(10)));return;}
     if(/^guildshop_-?\d+$/.test(start)){await openGuild(Number(start.slice(10)),'',false,true);return;}
