@@ -62,7 +62,7 @@
     const r = data.result;
     if (r) {
       if (r.bought) tell(`${data.components[r.bought]?.name || data.machines[r.bought]?.name} · −${franc(r.cost)}`);
-      else if (r.sold) tell(`Доза продана аптеке · +${franc(r.cost)}`);
+      else if (r.sold) tell(`${r.quantity>1?'Продано аптеке: '+r.quantity+' шт.':'Доза продана аптеке'} · +${franc(r.cost)}`);
       else if (r.cancelled) { parts=[]; tell('Партия отправилась в мусор.'); }
       else { parts=[]; lastReceipt=r; revealFresh=true; }
     }
@@ -99,7 +99,8 @@
     const doses=lots.map(l=>`<div class="dose-lot"><div><strong>${l.quality}%</strong> <small>· ${l.count} шт. · #${l.id}${l.available<l.count?' · '+(l.count-l.available)+' в сделке':''}</small>
       ${l.bonus?`<small class="dose-bonus">${esc(l.bonus.label)} +${l.bonus.percent}% · ${duration(l.bonus.duration_seconds)}</small>`:''}</div><div class="row dose-actions">
       ${button('Команда /принять','copy',l.id,'compact',!l.available)}
-      ${button('Продать · '+franc(l.buyback),'sell',l.id,'compact',!l.available)}</div></div>`).join('');
+      ${button('Продать 1 шт. · '+franc(l.buyback),'sell',l.id,'compact',!l.available)}
+      ${l.available>1?button((l.available===l.count?'Продать всю партию':'Продать свободные')+' · '+franc(l.buyback*l.available),'sell-batch',l.id,'compact'):''}</div></div>`).join('');
     return `<div class="row product-breadcrumb">${button('← К препаратам','stockback','','compact')}<span class="count wallet">${franc(data.francs)}</span></div>
       <article class="card product-detail"><div class="product-info">${productImg(id)}<div><h2 id="product-heading" tabindex="-1">${esc(p.name)}</h2><p class="muted">${esc(p.note)}</p>${bonus?`<span class="product-bonus">${esc(bonus)}</span>`:''}</div></div>
       <h3>Все партии</h3>${doses||'<p class="muted">Препарат закончился.</p>'}
@@ -112,7 +113,7 @@
       const lots=productLots(id), qty=lots.reduce((sum,l)=>sum+l.count,0), weakest=weakestLot(lots), bonus=bonusRange(lots);
       return `<article class="card product-card"><button type="button" data-op="product" data-key="${esc(id)}" class="product-open product-info" aria-label="${esc('Открыть '+p.name)}">${productImg(id)}
         <span class="product-text"><strong>${esc(p.name)}</strong>${bonus?`<small class="product-bonus">${esc(bonus)}</small>`:''}</span><span class="product-count"><span class="count">${qty} шт.</span><span aria-hidden="true">›</span></span></button>
-        <div class="product-actions">${button(weakest?'Продать худший · '+franc(weakest.buyback):'Нет свободных доз','sell-low',id,'compact',!weakest)}</div></article>`;
+        <div class="product-actions">${button(weakest?'Продать худший · '+franc(weakest.buyback)+'/шт.':'Нет свободных доз','sell-low',id,'compact',!weakest)}</div></article>`;
     }).join('');
     const journal = data.discoveries.map((d,i)=>`<article class="discovery"><b>${esc(data.products[d.product].name)}</b><small>${esc(data.machines[d.machine].name)} · ${d.quality}%</small><div class="sequence">${sequence(d.parts)}</div>${button('Повторить на столе','repeat',i,'compact',!data.machines[d.machine].owned)}</article>`).join('');
     return `<div class="split"><h2>Готовые препараты</h2><span class="count wallet">${franc(data.francs)}</span></div>${goods?`<div class="product-grid">${goods}</div>`:'<p class="muted">Пока пусто. Собери первую партию за столом.</p>'}<section class="card"><h2>Журнал</h2>${journal||'<p class="muted">Здесь появятся сочетания, которые ты уже проверил.</p>'}</section><section class="card"><h2>Сырьё на руках</h2><div class="sequence">${Object.keys(data.stock).filter(id=>data.stock[id]>0).map(id=>`<span>${img(id)}${esc(name(id))} · ${data.components[id].quality}% ×${data.stock[id]}</span>`).join('')||'<small>Нет сырья.</small>'}</div></section>`;
@@ -144,7 +145,7 @@
     const empty = owned.length?'Докупить оборудование':'Купить машинку';
     const estimate=draftSummary();
     const net=lastReceipt?.buyback-lastReceipt?.material_cost;
-    const economics=Number.isFinite(net)?`<div class="batch-economics">Точность ${lastReceipt.precision.toLocaleString('ru-RU')}% · выкуп партии ${franc(lastReceipt.buyback)}
+    const economics=Number.isFinite(net)?`<div class="batch-economics">Точность ${lastReceipt.precision.toLocaleString('ru-RU')}% · выкуп за ${lastReceipt.count} шт.: ${franc(lastReceipt.buyback)}
       <b class="${net>0?'positive':net<0?'negative':''}">${net>0?'+':net<0?'−':''}${franc(Math.abs(net))} к себестоимости</b></div>`:'';
     const sample = lastReceipt ? `<div class="batch-reveal${revealFresh?' batch-reveal--new':''}" role="status"><div class="batch-stamp">
       <span class="batch-caption">ПАРТИЯ ГОТОВА</span>${productImg(lastReceipt.product)}
@@ -204,11 +205,13 @@
   }
   function release(from) { if(!from||holder===from){holder=null;if(sim)sim.held=false;} }
   function hold(from) { if(!busy&&sim&&!sim.model.done&&!holder){holder=from;sim.held=true;} }
-  function sellLot(lot) {
-    if(!lot?.available||!confirm(`Продать аптеке дозу «${data.products[lot.product].name}» (${lot.quality}%) за ${franc(lot.buyback)}?`))return;
-    const fingerprint='sell:'+lot.id;
+  function sellLot(lot, quantity=1) {
+    if(!lot?.available || quantity<1 || quantity>lot.available)return;
+    const amount=franc(lot.buyback*quantity);
+    if(!confirm(`Продать аптеке «${data.products[lot.product].name}» (${lot.quality}%) · ${quantity} шт. за ${amount}?`))return;
+    const fingerprint='sell:'+lot.id+':'+quantity;
     if(purchase?.fingerprint!==fingerprint)purchase={fingerprint,nonce:newNonce()};
-    void action({op:'sell',id:lot.id,nonce:purchase.nonce});
+    void action({op:'sell',id:lot.id,quantity,nonce:purchase.nonce});
   }
 
   document.addEventListener('click', ()=>{
@@ -243,6 +246,10 @@
       if(navigator.clipboard)navigator.clipboard.writeText(command).then(()=>tell('Команда скопирована.')).catch(()=>tell(command));else tell(command);
     }
     if(op==='sell')sellLot(data.lots.find(x=>x.id===Number(key)));
+    if(op==='sell-batch'){
+      const lot=data.lots.find(x=>x.id===Number(key));
+      if(lot)sellLot(lot,lot.available);
+    }
     if(op==='sell-low')sellLot(weakestLot(productLots(key)));
     if(op==='buy'){
       const material=data.components[key], q=material?Number(el.closest('[data-component]').querySelector('select').value):1;

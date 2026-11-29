@@ -157,37 +157,43 @@ class PharmacyStockMixin:
             SELECT l.*,(SELECT count(*) FROM pharmacy_offers o WHERE o.lot=l.id AND o.status='open' AND o.expires>?) reserved
             FROM pharmacy_lots l WHERE l.chat=? AND l.actor=? ORDER BY l.product,l.quality,l.id''', (now, chat, actor))]
 
-    def _pharmacy_remove_locked(self, lot):
-        self.connection.execute('UPDATE pharmacy_lots SET count=count-1 WHERE id=?', (lot,))
+    def _pharmacy_remove_locked(self, lot, quantity=1):
+        self.connection.execute('UPDATE pharmacy_lots SET count=count-? WHERE id=?', (quantity, lot))
         self.connection.execute('DELETE FROM pharmacy_lots WHERE id=? AND count=0', (lot,))
 
     def _pharmacy_credit_locked(self, chat, actor, amount):
         wallet = self.connection.execute('SELECT balance FROM franc_balances WHERE chat_id=? AND user_id=?',
                                          (chat, actor)).fetchone()
-        if wallet and wallet['balance'] > MAX_WALLET - amount:
+        if (wallet['balance'] if wallet else 0) > MAX_WALLET - amount:
             raise ValueError('Кошелёк продавца переполнен.')
         self._add_francs_locked(chat, actor, amount)
 
     def _pharmacy_sell_npc_locked(self, chat, actor, body, now):
         ident, nonce = body.get('id'), body.get('nonce')
+        quantity = body.get('quantity', 1)
         if type(ident) is not int or not 0 < ident < 2**52 or not isinstance(nonce, str) or not re.fullmatch('[0-9a-f]{32}', nonce):
             raise ValueError('Выбери партию на складе.')
+        if type(quantity) is not int or not 0 < quantity < 2**52:
+            raise ValueError('Укажи количество доз для продажи.')
         item = f'sell:{ident}'
-        old = self.connection.execute('SELECT item,cost FROM pharmacy_purchases WHERE chat=? AND actor=? AND nonce=?',
+        old = self.connection.execute('SELECT item,quantity,cost FROM pharmacy_purchases WHERE chat=? AND actor=? AND nonce=?',
                                       (chat, actor, nonce)).fetchone()
         if old:
-            if old['item'] != item:
+            if (old['item'], old['quantity']) != (item, quantity):
                 raise ValueError('Этот номер операции уже использован.')
-            return dict(sold=ident, cost=old['cost'])
+            return dict(sold=ident, quantity=quantity, cost=old['cost'])
         lot = next((r for r in self._pharmacy_lots_locked(chat, actor, now) if r['id'] == ident and r['available'] > 0), None)
         if lot is None:
             raise ValueError('Нет свободной дозы в этой партии.')
-        self._pharmacy_remove_locked(ident)
-        self._pharmacy_credit_locked(chat, actor, lot['buyback'])
+        if quantity > lot['available']:
+            raise ValueError('Число свободных доз изменилось. Обнови запасы и попробуй снова.')
+        amount = lot['buyback'] * quantity
+        self._pharmacy_remove_locked(ident, quantity)
+        self._pharmacy_credit_locked(chat, actor, amount)
         self.connection.execute('DELETE FROM pharmacy_purchases WHERE chat=? AND actor=? AND bought<?', (chat, actor, int(now)-7*86400))
-        self.connection.execute('INSERT INTO pharmacy_purchases VALUES(?,?,?,?,1,?,?)',
-                                (chat, actor, nonce, item, lot['buyback'], int(now)))
-        return dict(sold=ident, cost=lot['buyback'])
+        self.connection.execute('INSERT INTO pharmacy_purchases VALUES(?,?,?,?,?,?,?)',
+                                (chat, actor, nonce, item, quantity, amount, int(now)))
+        return dict(sold=ident, quantity=quantity, cost=amount)
 
     async def pharmacy_offer(self, chat, seller, buyer, product, lot_id, price, message):
         if buyer == seller or type(price) is not int or not 1 <= price <= MAX_PRICE:

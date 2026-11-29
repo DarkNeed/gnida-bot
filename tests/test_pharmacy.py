@@ -230,6 +230,26 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, 'Нет свободной'):
             await self.db.pharmacy_action(-200, 10, payload)
 
+    async def test_batch_buyback_is_atomic_and_preserves_reserved_doses(self):
+        lot = await self.seed_lot(count=4, quality=80)
+        offer = await self.db.pharmacy_offer(self.chat, 10, 20, None, lot['id'], 250, 5)
+        payload = dict(op='sell', id=lot['id'], nonce=secrets.token_hex(16), quantity=3, cost=9_000)
+        for bad in (True, -1, 0, '3'):
+            with self.assertRaisesRegex(ValueError, 'количество'):
+                await self.db.pharmacy_action(self.chat, 10, dict(payload, quantity=bad))
+        with self.assertRaisesRegex(ValueError, 'Число свободных доз'):
+            await self.db.pharmacy_action(self.chat, 10, dict(payload, quantity=4))
+        result, replay = await asyncio.gather(*(self.db.pharmacy_action(self.chat, 10, payload) for _ in range(2)))
+        self.assertEqual(result['result'], dict(sold=lot['id'], quantity=3, cost=900))
+        self.assertEqual(replay['result'], result['result'])
+        self.assertEqual((replay['francs'], replay['lots'][0]['count'], replay['lots'][0]['available']), (900,1,0))
+        with self.assertRaisesRegex(ValueError, 'уже использован'):
+            await self.db.pharmacy_action(self.chat, 10, dict(payload, quantity=1))
+        with self.db.connection:
+            self.db._add_francs_locked(self.chat, 20, 250)
+        self.assertEqual((await self.db.pharmacy_resolve_offer(self.chat, 20, offer['id'], True))['status'], 'sold')
+        self.assertEqual((await self.db.pharmacy_view(self.chat, 10))['lots'], [])
+
     async def test_trade_reserves_and_accepts_atomically_only_for_buyer(self):
         lot = await self.seed_lot()
         proposal = await self.db.pharmacy_offer(self.chat, 10, 20, None, lot['id'], 200, 5)
