@@ -218,6 +218,9 @@ function statusIcon(index,direction=''){
 }
 function fighterStatuses(side){
   const items=[];
+  const dose=side.pharmacy_boost;
+  if(dose)items.push({id:'pharmacy:boost',name:dose.name,icon:({physical_attack:4,physical_defense:6,magic_defense:6,evasion:7,speed:8,max_hp:15})[dose.stat]??15,
+    direction:'up',count:'+'+dose.percent+'%',detail:esc(dose.label)+' +'+esc(dose.percent)+'% · качество '+esc(dose.quality)+'%. Действует до конца этого боя.'});
   for(const e of side.effects||[]){
     const duration=Number(e.duration),kind=String(e.kind||'effect');
     if(!Number.isFinite(duration)||duration<=0||duration>=10000&&e.id!=='nz_plot_armor'||['resource','resource_leech'].includes(kind))continue;
@@ -822,7 +825,8 @@ function profileCard(p,title,owned=false){
   const progress=p.progress||[p.level,0,10];
   const maxed=p.level>=20;
   const catchup=p.catchup_level?'<p class="muted">Боевой опыт ×2 до '+esc(p.catchup_level)+' уровня. Конфеты без множителя.</p>':'';
-  const status='';
+  const dose=p.pharmacy_boost, remaining=dose?Math.max(0,Math.ceil((dose.until*1000-Date.now())/60000)):0;
+  const status=remaining?'<p class="note"><b>💊 '+esc(dose.name)+'</b> · '+esc(dose.quality)+'%<br>'+esc(dose.label)+' +'+esc(dose.percent)+'% · '+(remaining>=60?Math.floor(remaining/60)+' ч '+remaining%60+' мин':remaining+' мин')+'</p>':'';
   const equipment=p.personal?button('Снаряжение','equipment'):'';
   return '<div class="card"><div class="profile">'+fighterImage(p)+'<div><div class="eyebrow">'+title+'</div><h2>'+esc(p.name||p.class_name)+'</h2><div class="muted">'+esc(p.class_name)+' · уровень '+p.level+'</div><div class="xp"><div class="barline"><span>ОПЫТ</span><span>'+(maxed?'МАКСИМУМ · 20':progress[1]+' / '+progress[2]+' XP')+'</span></div><div class="bar"><i style="width:'+(maxed?100:100*progress[1]/progress[2])+'%"></i></div></div></div></div>'+catchup+status+'<div class="stack">'+button("В Пустошь", "waste:"+p.user_id,"primary",!p.personal&&!p.combat_slot)+button('Зеркальная Пустошь','mirrorstart:'+(p.personal?'p:':'s:')+p.user_id,'',(!p.personal&&!p.combat_slot)||(menu?.mirror_runs||[]).some(r=>r.status==='active'))+button("Класс и навыки","profile:"+p.user_id)+equipment+(p.can_edit_sprite?button("Свой спрайт","appearance"):"")+'</div></div>';
 }

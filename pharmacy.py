@@ -2,12 +2,15 @@
 
 import json
 from collections import Counter
+from functools import lru_cache
+from pathlib import Path
 import random
 import re
 import secrets
 import time
 
 from pharmacy_lab import challenge_for, verdict
+from pharmacy_stock import LEGACY_QUALITY, PharmacyStockMixin
 
 COMPONENTS = {
     'label': ('Пустой блистер', 30, 'Инструкция потеряна. Побочные эффекты на месте.', 'form', 'Приёмник щёлкает. Это тара.'),
@@ -23,6 +26,7 @@ COMPONENTS = {
 }
 MATERIALS = {k: v[0] for k, v in COMPONENTS.items()}
 PRICES = {k: v[1] for k, v in COMPONENTS.items()}
+MATERIAL_QUALITY = dict(zip(MATERIALS, (58, 62, 66, 72, 78, 83, 89, 94, 99, 100), strict=True))
 MACHINES = {
     'heat': dict(name='Варочная установка', price=2200, desc='Не выключается, если смотреть с осуждением.'),
     'press': dict(name='Пресс «Убедительная форма»', price=3800, desc='Сжимает вещество и занижает ожидания.'),
@@ -32,10 +36,13 @@ PRODUCTS = {
     'melatrakhin': dict(name='Мелатрахин', note='Для тех, кому стыдно спать трезвым свидетелем.'),
     'sovestin': dict(name='Совестин', note='От навязчивого желания написать бывшим. Заменяет его другими желаниями.'),
     'necroglycine': dict(name='Некроглицин', note='Для бесед с людьми, которые уже передумали отвечать.'),
+    'depressants': dict(name='Депрессанты', note='От необоснованного оптимизма. Обоснованный тоже под угрозой.'),
+    'zigacin': dict(name='Зигацин', note='Чем меньше знаешь, тем увереннее споришь.'),
+    'mephedrone': dict(name='Мефедрон', note='Внутри шум. Иногда шум чего-то от тебя хочет.'),
+    'heroin': dict(name='Героин', note='Режим «Не беспокоить», который включился сам.'),
     'otpusk': dict(name='Отпускол', note='Отдохнуть можно. Вернуться — по согласованию.'),
     'delay': dict(name='Отсрочин', note='Не отменяет последствия. Переносит их на рабочее время.'),
 }
-QUALITY = {'clean': ('Чистая', 3, 12, 6), 'standard': ('Обычная', 2, 22, 5), 'rough': ('Кривая', 1, 42, 4)}
 QUALITY_ALIASES = {
     'clean': ('чистая', 'чистый', 'чистое'),
     'standard': ('обычная', 'обычный', 'обычное'),
@@ -109,28 +116,51 @@ def recipe_key(name):
 
 
 def take_choice(name):
+    name = name.strip()
+    if re.fullmatch(r'#[1-9][0-9]{0,14}', name):
+        return None, None, int(name[1:])
     parts = name.strip().rsplit(maxsplit=1)
     if len(parts) == 2:
         value = parts[-1].casefold()
-        grade = next((key for key, names in QUALITY_ALIASES.items() if value in (key, *names)), None)
-        if grade:
-            return recipe_key(parts[0]), grade
-    return recipe_key(name), None
+        grade = next((LEGACY_QUALITY[key] for key, names in QUALITY_ALIASES.items() if value in (key, *names)), None)
+        if re.fullmatch(r'(?:100|[0-9]{1,2})%', value):
+            grade = int(value[:-1])
+        if grade is not None:
+            return recipe_key(parts[0]), grade, None
+    return recipe_key(name), None, None
 
 
 def product_for(machine, parts):
     lead = next((p for p in parts if COMPONENTS[p][3] != 'form'), parts[0])
-    if lead == 'fridge' and machine == 'heat':
-        return 'otpusk'
-    if lead == 'ampoule' and machine == 'press':
-        return 'delay'
     return {
-        'heat': {'calm': 'melatrakhin', 'awake': 'sovestin', 'void': 'necroglycine', 'form': 'sovestin'},
-        'press': {'calm': 'melatrakhin', 'awake': 'necroglycine', 'void': 'sovestin', 'form': 'melatrakhin'},
+        'heat': {'calm': 'melatrakhin', 'awake': 'mephedrone', 'void': 'necroglycine', 'form': 'melatrakhin'},
+        'press': {'calm': 'depressants', 'awake': 'zigacin', 'void': 'heroin', 'form': 'depressants'},
     }[machine][COMPONENTS[lead][3]]
 
 
-class PharmacyMixin:
+@lru_cache(maxsize=1)
+def _reviewed_scenes():
+    return json.loads(Path(__file__).with_name('pharmacy_scenes.json').read_text(encoding='utf-8'))
+
+
+def _scene(key, quality, previous):
+    rng = random.SystemRandom()
+    reviewed = _reviewed_scenes().get(key, ())
+    base = SCENES.get(key, {})
+    scenes = list(reviewed) + [(1 if kind == 'normal' else 3 if kind == 'side' else 5, kind, *entry)
+                              for kind, rows in base.items() for entry in rows]
+    roll = rng.randrange(100)
+    desired = 'rare' if base and roll < 4 + quality // 30 else 'side' if roll < 44 - quality // 4 else 'normal'
+    selected = [(i, row) for i, row in enumerate(scenes) if row[1] == desired and f'{key}:{i}' != previous]
+    if not selected:
+        selected = [(i, row) for i, row in enumerate(scenes) if f'{key}:{i}' != previous]
+    target = 1 + 4 * quality / 100
+    weights = [1 / (1 + (row[0] - target) ** 2) for _, row in selected]
+    index, (_, kind, story, caption) = rng.choices(selected, weights=weights, k=1)[0]
+    return f'{key}:{index}', kind, story, caption
+
+
+class PharmacyMixin(PharmacyStockMixin):
     def _connect_pharmacy(self):
         self.connection.executescript('''
             CREATE TABLE IF NOT EXISTS pharmacy_players (
@@ -150,6 +180,11 @@ class PharmacyMixin:
                 chat INTEGER NOT NULL, actor INTEGER NOT NULL, machine TEXT NOT NULL, parts TEXT NOT NULL,
                 product TEXT NOT NULL, quality TEXT NOT NULL, found REAL NOT NULL, PRIMARY KEY(chat,actor,machine,parts));
         ''')
+        self._connect_pharmacy_stock()
+
+    def _pharmacy_boost_locked(self, actor, now=None):
+        boost = super()._pharmacy_boost_locked(actor, now)
+        return dict(boost, name=PRODUCTS[boost['product']]['name']) if boost else None
 
     def _pharmacy_player_locked(self, chat, actor):
         self.connection.execute('INSERT OR IGNORE INTO pharmacy_players(chat,actor,materials,doses,restock_at) VALUES(?,?,?,?,0)',
@@ -173,18 +208,19 @@ class PharmacyMixin:
 
     def _pharmacy_view_locked(self, chat, actor, now, result=None):
         player = self._pharmacy_player_locked(chat, actor)
+        self._pharmacy_migrate_locked(player)
         row = self._pharmacy_batch_locked(chat, actor)
         challenge = self._pharmacy_active(row, now)
         stage = dict(id=row['ident'], started=row['started'], **challenge) if challenge else None
-        shop = {key: dict(name=item[0], price=item[1], desc=item[2], reaction=item[4]) for key, item in COMPONENTS.items()}
+        shop = {key: dict(name=item[0], price=item[1], desc=item[2], reaction=item[4], quality=MATERIAL_QUALITY[key]) for key, item in COMPONENTS.items()}
         machines = {key: dict(item, owned=self._pharmacy_owns(chat, actor, key)) for key, item in MACHINES.items()}
-        discoveries = [dict(machine=x[0], parts=json.loads(x[1]), product=x[2], quality=x[3]) for x in self.connection.execute(
+        discoveries = [dict(machine=x[0], parts=json.loads(x[1]), product=x[2], quality=LEGACY_QUALITY[x[3]] if x[3] in LEGACY_QUALITY else int(x[3])) for x in self.connection.execute(
             'SELECT machine,parts,product,quality FROM pharmacy_discoveries WHERE chat=? AND actor=? ORDER BY found DESC LIMIT 16', (chat, actor))]
         money = self.connection.execute('SELECT balance FROM franc_balances WHERE chat_id=? AND user_id=?', (chat, actor)).fetchone()
         return dict(components=shop, machines=machines, products=PRODUCTS, discoveries=discoveries,
-                    stock_limit=STOCK_LIMIT, francs=money[0] if money else 0, grades={key: val[0] for key, val in QUALITY.items()},
-                    grade_stats={key: dict(count=val[1], side=val[2], rare=val[3]) for key, val in QUALITY.items()},
-                    stock=dict(dict.fromkeys(MATERIALS, 0), **json.loads(player['materials'])), doses=json.loads(player['doses']), stage=stage,
+                    stock_limit=STOCK_LIMIT, francs=money[0] if money else 0,
+                    stock=dict(dict.fromkeys(MATERIALS, 0), **json.loads(player['materials'])),
+                    lots=self._pharmacy_lots_locked(chat, actor, now), stage=stage,
                     server_now=now, result=result)
 
     def _pharmacy_buy_locked(self, chat, actor, body, stock, now):
@@ -230,12 +266,15 @@ class PharmacyMixin:
             with self.connection:
                 now = time.time()
                 player = self._pharmacy_player_locked(chat, actor)
+                self._pharmacy_migrate_locked(player)
                 row = self._pharmacy_batch_locked(chat, actor)
                 stock = dict(dict.fromkeys(MATERIALS, 0), **json.loads(player['materials']))
                 result = None
                 active = self._pharmacy_active(row, now)
                 if op == 'buy':
                     result = self._pharmacy_buy_locked(chat, actor, body, stock, now)
+                elif op == 'sell':
+                    result = self._pharmacy_sell_npc_locked(chat, actor, body, now)
                 elif op == 'start':
                     machine, parts = body.get('machine'), body.get('parts')
                     if not isinstance(machine, str) or machine not in MACHINES or not self._pharmacy_owns(chat, actor, machine):
@@ -262,18 +301,20 @@ class PharmacyMixin:
                         raise ValueError('Эта партия уже сменилась. Обнови страницу.')
                     if row['result'] is not None:
                         result = json.loads(row['result'])
+                        if result.get('quality') in LEGACY_QUALITY:
+                            result['quality'] = LEGACY_QUALITY[result['quality']]
                     elif not active:
                         raise ValueError('Партия остыла. Начни новую.')
                     elif op == 'cancel':
                         result = dict(cancelled=True)
                     else:
                         product = row['recipe']
-                        quality = verdict(active, body.get('proof'), int((now - row['started']) * 1000))
-                        count = QUALITY[quality][1]
-                        doses = json.loads(player['doses'])
-                        grades = doses.setdefault(product, {})
-                        grades[quality] = grades.get(quality, 0) + count
-                        self.connection.execute('UPDATE pharmacy_players SET doses=? WHERE chat=? AND actor=?', (json.dumps(doses), chat, actor))
+                        precision = verdict(active, body.get('proof'), int((now - row['started']) * 1000), precision=True)
+                        parts = active['parts']
+                        ceiling = sum(MATERIAL_QUALITY[part] for part in parts) / len(parts)
+                        quality = int(ceiling * precision + 1e-9)
+                        count = 1 + int(precision >= .5) + int(precision >= .85)
+                        self._pharmacy_add_locked(chat, actor, product, quality, count, sum(PRICES[p] for p in parts) // count)
                         sequence = json.dumps(active['parts'], separators=(',', ':'))
                         self.connection.execute('''INSERT INTO pharmacy_discoveries VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat,actor,machine,parts)
                             DO UPDATE SET product=excluded.product,quality=excluded.quality,found=excluded.found''',
@@ -298,28 +339,19 @@ class PharmacyMixin:
                 self.connection.execute('UPDATE pharmacy_players SET last_use=?,last_message=MAX(last_message,?) WHERE chat=? AND actor=?',
                                         (now, message_id or 0, chat, actor))
                 self.connection.execute('INSERT INTO pharmacy_chat_limits VALUES(?,?) ON CONFLICT(chat) DO UPDATE SET last_use=excluded.last_use', (chat, now))
-                key, selected = take_choice(name)
-                if not key:
-                    return dict(error='Напиши /принять и название препарата из запасов. Пример: /принять Совестин.')
-                doses = json.loads(player['doses'])
-                grades = doses.get(key, {})
-                if selected:
-                    quality = selected if grades.get(selected, 0) else None
-                else:
-                    quality = next((grade for grade in ('rough', 'standard', 'clean') if grades.get(grade, 0)), None)
-                if not quality:
-                    if selected:
-                        return dict(error=f'«{PRODUCTS[key]["name"]}»: нет штук этого качества — {QUALITY[selected][0].lower()}.')
-                    return dict(error=f'«{PRODUCTS[key]["name"]}» закончился. Сделай партию в /аптека.')
-                grades[quality] -= 1
-                rng = random.SystemRandom()
-                _, _, side_chance, rare_chance = QUALITY[quality]
-                roll = rng.randrange(100)
-                kind = 'rare' if roll < rare_chance else 'side' if roll < rare_chance + side_chance else 'normal'
-                scenes = SCENES[key][kind]
-                indices = [i for i in range(len(scenes)) if f'{key}:{kind}:{i}' != player['last_scene']]
-                index = rng.choice(indices or list(range(len(scenes))))
-                self.connection.execute('UPDATE pharmacy_players SET doses=?,last_scene=? WHERE chat=? AND actor=?',
-                                        (json.dumps(doses), f'{key}:{kind}:{index}', chat, actor))
-                story, caption = scenes[index]
-                return dict(name=PRODUCTS[key]['name'], quality=QUALITY[quality][0], story=story, caption=caption, kind=kind)
+                key, selected, ident = take_choice(name)
+                if not key and ident is None:
+                    return dict(error='Напиши /принять и название препарата из запасов. Пример: /принять Мелатрахин.')
+                self._pharmacy_migrate_locked(player)
+                lot = next((r for r in self._pharmacy_lots_locked(chat, actor, now) if r['available'] > 0 and
+                            (r['id'] == ident if ident is not None else r['product'] == key and (selected is None or r['quality'] == selected))), None)
+                if lot is None:
+                    if selected is not None or ident is not None:
+                        return dict(error='Нет свободной дозы из этой партии. Проверь запасы в /аптека.')
+                    return dict(error=f'«{PRODUCTS[key]["name"]}» закончился или зарезервирован для продажи. Проверь /аптека.')
+                key, quality = lot['product'], lot['quality']
+                tag, kind, story, caption = _scene(key, quality, player['last_scene'])
+                self._pharmacy_remove_locked(lot['id'])
+                self._pharmacy_buff_locked(actor, key, quality, now)
+                self.connection.execute('UPDATE pharmacy_players SET last_scene=? WHERE chat=? AND actor=?', (tag, chat, actor))
+                return dict(name=PRODUCTS[key]['name'], quality=quality, story=story, caption=caption, kind=kind)

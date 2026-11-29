@@ -191,7 +191,11 @@ class MirrorMixin:
         )
 
     def _mirror_battle_locked(self, row, data, first=False, *, enemy=None, kind=None):
-        source = data["source"]
+        source = dict(data["source"])
+        if source['slave_id'] == row['actor_id'] and not source.get('controlled') and row.get('personal'):
+            source['pharmacy_boost'] = self._pharmacy_boost_locked(row['actor_id'])
+        else:
+            source.pop('pharmacy_boost', None)
         enemy = enemy or enemy_source(
             source["level"] + data["floor"] - 1, data.get("previous_class"),
             enabled_classes={k for k in FIGHTER_CLASSES if self._arena_class_enabled_locked(row['chat_id'],k)}

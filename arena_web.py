@@ -333,6 +333,9 @@ async def _menu_view(db, chat: int, actor: int) -> dict:
         async with db._lock:
             equipment=db._gear_snapshot_locked(profile['user_id'],profile['level'])
         profile['stats']=apply_stats(profile['stats'],equipment)
+        if profile.get('pharmacy_boost'):
+            from pharmacy_stock import apply_pharmacy_stats
+            profile['stats'] = apply_pharmacy_stats(profile['stats'], profile['pharmacy_boost'])
         profile['mastery'] = mastery_view(profile)
         profile["class_name"] = classes.get(
             profile["class_id"], classes["ragamuffin"]

@@ -976,6 +976,9 @@ def create_battle_state(
         if source.get('native_enemy') and sides[side]['controller_id'] == 0:
             sides[side]['loadout'] = [sid for sid in sides[side]['loadout']
                 if skill_catalog[sid].class_id == class_id and 'raid_loot' not in skill_catalog[sid].tags]
+        if source.get('pharmacy_boost'):
+            from pharmacy_stock import set_pharmacy_boost
+            set_pharmacy_boost(sides[side], source['pharmacy_boost'], restored=True)
         if pet_snapshot(source.get("pet")):
             sides[side]["pet"] = pet_snapshot(source["pet"])
             sides[side]["pet_state"] = {}

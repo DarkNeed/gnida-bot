@@ -10,10 +10,11 @@ from unittest.mock import AsyncMock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from arena_web import create_arena_app
+from arena_web import create_arena_app, menu_view
 from handlers.pharmacy import create_pharmacy_router, scene_message
-from pharmacy import MACHINES, MATERIALS, PRICES, product_for
+from pharmacy import MACHINES, MATERIALS, PRICES, _reviewed_scenes, product_for
 from pharmacy_lab import challenge_for, initial, step, verdict
+from pharmacy_stock import BOOSTS, boost_for, set_pharmacy_boost
 import test_arena
 
 
@@ -73,11 +74,17 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         with patch('pharmacy.time.time', return_value=stage['started']+20):
             result = await self.db.pharmacy_action(self.chat, 10, request)
             again = await self.db.pharmacy_action(self.chat, 10, request)
-        self.assertEqual(result['result'], dict(product='sovestin', machine='press', parts=parts, quality='clean', count=3))
-        self.assertEqual(again['doses']['sovestin'], {'clean': 3})
+        receipt = result['result']
+        self.assertEqual(receipt, again['result'])
+        self.assertEqual((receipt['product'], receipt['machine'], receipt['parts']), ('heroin', 'press', parts))
+        self.assertIn(receipt['count'], (2, 3))
+        self.assertGreater(receipt['quality'], 30)
+        self.assertLessEqual(receipt['quality'], 62)
+        self.assertEqual(len(again['lots']), 1)
+        self.assertEqual(again['lots'][0]['count'], receipt['count'])
         self.assertEqual(result['discoveries'][0]['parts'], parts)
         self.assertIsNone(again['stage'])
-        self.assertEqual((await self.db.pharmacy_view(-200, 10))['doses'], {})
+        self.assertEqual((await self.db.pharmacy_view(-200, 10))['lots'], [])
 
     async def test_heat_validates_elapsed_and_keeps_rough_results(self):
         created = await self.start('heat', ['syrup','label'])
@@ -90,10 +97,12 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(result['tick'], stage['limit'])
         with patch('pharmacy.time.time', return_value=stage['started']+21):
             closed = await self.db.pharmacy_action(self.chat,10,payload)
-        self.assertEqual(closed['result']['quality'], 'clean')
+        self.assertGreaterEqual(closed['result']['quality'], 60)
+        self.assertLessEqual(closed['result']['quality'], 68)
         stalled, model = self.simulate(stage, use=False)
         self.assertEqual(model['progress'], 0)
         self.assertEqual(verdict(stage, stalled, 21_000), 'rough')
+        self.assertEqual(verdict(stage, stalled, 21_000, precision=True), 0)
         with self.assertRaisesRegex(ValueError, 'запись удержаний'):
             verdict(stage, dict(ticks=stage['limit'], input=[[stage['prep'],True],[stage['prep'],False]]), 21000)
 
@@ -119,9 +128,10 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         now = time.time()
         with patch('pharmacy.random.SystemRandom') as rng, patch('pharmacy.time.time', return_value=now):
             rng.return_value.randrange.return_value = 30
-            rng.return_value.choice.side_effect = lambda items: items[0]
+            rng.return_value.choices.side_effect = lambda items, **_kw: items[:1]
             result = await self.db.pharmacy_take(self.chat, 10, 'Мелатрахин', message_id=10)
             self.assertEqual(result['kind'], 'side')
+            self.assertEqual(result['quality'], 25)
             self.assertIn('<i>', scene_message(result))
             self.assertNotIn('Картинка:', scene_message(result))
             self.assertIsNone(await self.db.pharmacy_take(self.chat, 20, 'Мелатрахин', message_id=11))
@@ -130,11 +140,16 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(await self.db.pharmacy_take(self.chat, 10, 'Мелатрахин', message_id=10))
                 other = await self.db.pharmacy_take(self.chat, 10, 'Мелатрахин', message_id=13)
             self.assertNotEqual(result['story'], other['story'])
-        self.assertEqual((await self.db.pharmacy_view(self.chat,10))['doses']['melatrakhin'], {'rough':0,'clean':3})
+        self.assertEqual([(r['quality'], r['count']) for r in (await self.db.pharmacy_view(self.chat,10))['lots']], [(85, 3)])
 
     async def test_mobile_route_auth_and_telegram_commands(self):
         async with TestClient(TestServer(create_arena_app(self.db, self.bot, test_arena.TOKEN))) as client:
             self.assertEqual((await client.get('/pharmacy')).status, 200)
+            for key in BOOSTS:
+                response = await client.get(f'/static/assets/pharmacy/products/{key}-v2.webp')
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.content_type, 'image/webp')
+                await response.read()
             self.assertEqual((await client.get('/api/pharmacy/-100')).status, 400)
             headers = {'X-Telegram-Init-Data': test_arena.signed(10, int(time.time()))}
             response = await client.post('/api/pharmacy/-100', headers=headers, json=dict(op='start',machine='heat',parts=['powder','label']))
@@ -182,18 +197,140 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(same['francs'], 1200)
         with self.assertRaisesRegex(ValueError,'только один раз'):
             await self.db.pharmacy_action(self.chat,actor,dict(payload,nonce=secrets.token_hex(16)))
-        self.assertEqual(product_for('press',['ampoule','wax']), 'delay')
-        self.assertEqual(product_for('heat',['fridge','wax']), 'otpusk')
+        self.assertEqual(product_for('press',['ampoule','wax']), 'heroin')
+        self.assertEqual(product_for('heat',['fridge','wax']), 'necroglycine')
+        self.assertEqual({product_for(m, [c, 'label']) for m in MACHINES for c in ['paste','powder','syrup']}, set(BOOSTS))
 
     async def test_take_with_named_grade_only_spends_that_grade(self):
         with self.db.connection:
             self.db.connection.execute('UPDATE pharmacy_players SET doses=? WHERE chat=? AND actor=10',
                                        (json.dumps(dict(sovestin=dict(clean=1, rough=2))), self.chat))
         result = await self.db.pharmacy_take(self.chat, 10, 'Совестин чистый', message_id=44)
-        self.assertEqual(result['quality'], 'Чистая')
-        self.assertIn('Партия: чистая', scene_message(result))
+        self.assertEqual(result['quality'], 85)
+        self.assertIn('Партия: 85%', scene_message(result))
         state = await self.db.pharmacy_view(self.chat, 10)
-        self.assertEqual(state['doses']['sovestin'], {'clean': 0, 'rough': 2})
+        self.assertEqual([(r['quality'], r['count']) for r in state['lots']], [(25, 2)])
         with patch('pharmacy.time.time', return_value=time.time()+20):
             result = await self.db.pharmacy_take(self.chat, 10, 'Совестин чистый', message_id=45)
-        self.assertIn('нет штук', result['error'])
+        self.assertIn('Нет свободной дозы', result['error'])
+
+    async def seed_lot(self, product='mephedrone', quality=90, count=1, cost=1000, actor=10):
+        with self.db.connection:
+            self.db._pharmacy_add_locked(self.chat, actor, product, quality, count, cost)
+        return next(r for r in (await self.db.pharmacy_view(self.chat, actor))['lots'] if r['product'] == product and r['quality'] == quality)
+
+    async def test_buyback_debits_one_unit_and_credit_is_idempotent(self):
+        lot = await self.seed_lot(count=2, quality=80)
+        payload = dict(op='sell', id=lot['id'], nonce=secrets.token_hex(16))
+        result, again = await asyncio.gather(*(self.db.pharmacy_action(self.chat, 10, payload) for _ in range(2)))
+        self.assertEqual(result['result'], again['result'])
+        self.assertEqual((again['francs'], again['lots'][0]['count']), (300, 1))
+        with self.assertRaisesRegex(ValueError, 'Нет свободной'):
+            await self.db.pharmacy_action(-200, 10, payload)
+
+    async def test_trade_reserves_and_accepts_atomically_only_for_buyer(self):
+        lot = await self.seed_lot()
+        proposal = await self.db.pharmacy_offer(self.chat, 10, 20, None, lot['id'], 200, 5)
+        ident = proposal['id']
+        self.assertIsNone(await self.db.pharmacy_offer(self.chat, 10, 20, None, lot['id'], 200, 5))
+        reserved = (await self.db.pharmacy_view(self.chat, 10))['lots'][0]
+        self.assertEqual((reserved['count'], reserved['available']), (1, 0))
+        with self.assertRaisesRegex(ValueError, 'Нет свободной'):
+            await self.db.pharmacy_action(self.chat, 10, dict(op='sell', id=lot['id'], nonce=secrets.token_hex(16)))
+        self.assertIn('Нет свободной', (await self.db.pharmacy_take(self.chat, 10, f'#{lot["id"]}'))['error'])
+        for chat, buyer in [(self.chat, 30), (self.chat, 10), (-200, 20)]:
+            with self.assertRaisesRegex(ValueError, 'не для тебя'):
+                await self.db.pharmacy_resolve_offer(chat, buyer, ident, True)
+        with self.assertRaisesRegex(ValueError, 'не хватает'):
+            await self.db.pharmacy_resolve_offer(self.chat, 20, ident, True)
+        self.assertFalse((await self.db.pharmacy_view(self.chat, 20))['lots'])
+        with self.db.connection:
+            self.db._add_francs_locked(self.chat, 20, 300)
+        accepted = await asyncio.gather(*(self.db.pharmacy_resolve_offer(self.chat, 20, ident, True) for _ in range(2)))
+        self.assertEqual([r['status'] for r in accepted], ['sold', 'sold'])
+        seller, buyer = [await self.db.pharmacy_view(self.chat, a) for a in (10, 20)]
+        self.assertEqual((seller['francs'], buyer['francs'], seller['lots']), (200, 100, []))
+        self.assertEqual((buyer['lots'][0]['quality'], buyer['lots'][0]['count']), (90, 1))
+        boost = boost_for('mephedrone', 90, 0)
+        self.assertEqual(buyer['lots'][0]['bonus'],
+                         dict(label=boost['label'], percent=boost['percent'], duration_seconds=boost['until']))
+
+    async def test_offer_timeout_and_selection_do_not_remove_doses(self):
+        lot = await self.seed_lot()
+        await self.seed_lot(quality=65)
+        choose = await self.db.pharmacy_offer(self.chat, 10, 20, 'mephedrone', None, 210, 5)
+        self.assertEqual([l['quality'] for l in choose['choices']], [65, 90])
+        offer = await self.db.pharmacy_offer(self.chat, 10, 20, None, lot['id'], 210, 6)
+        with patch('pharmacy_stock.time.time', return_value=time.time()+601):
+            reply = await self.db.pharmacy_resolve_offer(self.chat, 20, offer['id'], True)
+            self.assertEqual(reply['status'], 'expired')
+            self.assertEqual([r['available'] for r in (await self.db.pharmacy_view(self.chat, 10))['lots']], [1, 1])
+
+    async def test_telegram_sale_command_and_button_use_reply_target(self):
+        lot = await self.seed_lot()
+        with self.db.connection:
+            self.db._add_francs_locked(self.chat, 20, 1800)
+        router = create_pharmacy_router(self.db, 'TestBot', True)
+        message = SimpleNamespace(text=f'/продать #{lot["id"]} 1800', caption=None,
+            chat=SimpleNamespace(type='supergroup', id=self.chat),
+            from_user=SimpleNamespace(id=10, is_bot=False),
+            reply_to_message=SimpleNamespace(from_user=SimpleNamespace(id=20, is_bot=False, full_name='Покупатель')),
+            message_id=5, reply=AsyncMock())
+        await router.message.handlers[0].callback(message)
+        markup = message.reply.await_args.kwargs['reply_markup']
+        self.assertIn('90%', message.reply.await_args.args[0])
+        self.assertNotIn('Скорость', message.reply.await_args.args[0])
+        click = SimpleNamespace(message=message, from_user=SimpleNamespace(id=20), answer=AsyncMock(),
+            data=markup.inline_keyboard[0][0].callback_data, bot=SimpleNamespace(edit_message_text=AsyncMock()))
+        await router.callback_query.handlers[0].callback(click)
+        click.answer.assert_awaited_with('Сделка состоялась.')
+        self.assertEqual((await self.db.pharmacy_view(self.chat, 20))['lots'][0]['quality'], 90)
+
+    async def test_pvp_pve_snapshot_and_arena_only_description(self):
+        await self.seed_lot()
+        now = time.time()
+        before = await menu_view(self.db, 1, 10)
+        reply = await self.db.pharmacy_take(self.chat, 10, 'Мефедрон 90%')
+        self.assertFalse({'boost', 'stat', 'percent', 'until'} & reply.keys())
+        self.assertNotIn('Скорость +', scene_message(reply))
+        menu = await menu_view(self.db, 1, 10)
+        effect = menu['personal']['pharmacy_boost']
+        self.assertEqual(effect['stat'], 'speed')
+        self.assertGreater(menu['personal']['stats']['speed'], before['personal']['stats']['speed'])
+        pvp = await test_arena.ArenaStoreTests.duel(self)
+        state = json.loads(pvp['state_json'])
+        self.assertEqual(state['sides']['a']['pharmacy_boost']['quality'], 90)
+        self.assertNotIn('pharmacy_boost', state['sides']['b'])
+        with patch('pharmacy_stock.time.time', return_value=effect['until']+1):
+            self.assertIsNone((await self.db.arena_menu(1, 10))['personal']['pharmacy_boost'])
+            stored = self.db.connection.execute('SELECT state_json FROM arena_battles WHERE token=?', (pvp['token'],)).fetchone()[0]
+            self.assertEqual(json.loads(stored)['sides']['a']['pharmacy_boost']['quality'], 90)
+        await self.db.arena_action(pvp['token'], 10, pvp['revision'], 'surrender')
+        pve = await self.db.arena_wasteland(1, 10)
+        self.assertEqual(json.loads(pve['state_json'])['sides']['a']['pharmacy_boost']['quality'], 90)
+        await self.db.arena_action(pve['token'], 10, pve['revision'], 'surrender')
+        raid = await self.db.arena_raid_create(1, 10, 'lei_heng', silent=True)
+        raid = await self.db.arena_raid_setup(raid['token'], 10, 'start')
+        self.assertEqual(json.loads(raid['data_json'])['players']['10']['fighter']['pharmacy_boost']['quality'], 90)
+        self.assertGreater(effect['until'], now)
+
+    def test_press_imperfect_release_has_lower_quality_even_with_three_hits(self):
+        challenge = challenge_for('press', ['ampoule', 'ampoule'])
+        proof, _ = self.simulate(challenge)
+        trial = dict(proof, input=[event.copy() for event in proof['input']])
+        trial['input'][1][0] -= 1
+        self.assertEqual(verdict(challenge, trial, 20_000), 'clean')
+        self.assertEqual(verdict(challenge, proof, 20_000, precision=True), 1)
+        self.assertLess(verdict(challenge, trial, 20_000, precision=True), 1)
+
+    def test_quality_and_single_hp_snapshot(self):
+        self.assertEqual({k: len(v) for k, v in _reviewed_scenes().items()}, dict.fromkeys(BOOSTS, 30))
+        for key in BOOSTS:
+            low, high = (boost_for(key, q, 0) for q in (10, 95))
+            self.assertLess(low['percent'], high['percent'])
+            self.assertLess(low['until'], high['until'])
+        fighter = dict(hp=60, stats=dict(max_hp=100, speed=10))
+        set_pharmacy_boost(fighter, boost_for('heroin', 100, 0))
+        self.assertEqual((fighter['hp'], fighter['stats']['max_hp']), (60, 118))
+        set_pharmacy_boost(fighter, boost_for('mephedrone', 100, 0))
+        self.assertEqual((fighter['hp'], fighter['stats']), (60, dict(max_hp=100, speed=11)))

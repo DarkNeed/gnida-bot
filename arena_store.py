@@ -837,6 +837,8 @@ class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArena
             progression_level=profile["progression_level"],
             defense_mode=self._defense_mode_locked(user),
             equipment=self._gear_snapshot_locked(user,profile['level']) if personal and not controlled else [],
+            **({'pharmacy_boost': boost} if personal and not controlled and
+               (boost := self._pharmacy_boost_locked(user)) else {}),
             level=profile["level"],
             loadout=[k for k in json.loads(profile["loadout"]) if self._arena_content_enabled_locked(chat,'skill',k)],
             granted_skills=[k for k in self._arena_grants_locked(chat, user, personal) if self._arena_content_enabled_locked(chat,'skill',k)],
@@ -1529,6 +1531,7 @@ class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArena
             personal = dict(self._arena_profile_locked(chat, actor, True))
             personal['loadout'] = json.loads(personal['loadout'])
             personal['name'] = 'Мой персонаж'
+            personal['pharmacy_boost'] = self._pharmacy_boost_locked(actor)
             active = [dict(r) for r in self.connection.execute(
                 "SELECT token,mode,status,chat_id FROM arena_battles WHERE status IN ('pending','active') AND (a_owner=? OR b_owner=?)",
                 (actor,actor))]

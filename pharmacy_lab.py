@@ -15,8 +15,17 @@ def challenge_for(machine, parts):
         centers = [485 + offset * 4 + rng.randint(-28, 28) for _ in range(5)]
         return dict(mode=machine, v=2, tick_ms=STEP_MS, prep=PREP_TICKS, limit=400, centers=centers, width=68,
                     goal=140, push=17 + offset % 4, drop=14 + (offset % 3), surge=offset % 4)
+    push = 27 + offset % 6
+    # Every target center must be exactly reachable by a perfect release.
+    centers = []
+    value = speed = 0
+    while value < 805:
+        speed = min(push, speed + 6)
+        value += speed
+        if 420 <= value <= 805:
+            centers.append(value)
     return dict(mode=machine, v=2, tick_ms=STEP_MS, prep=PREP_TICKS, limit=251, cycle=77,
-                centers=[rng.randrange(420, 805, 20) for _ in range(3)], width=64, push=27 + offset % 6)
+                centers=[rng.choice(centers) for _ in range(3)], width=64, push=push)
 
 
 def initial(challenge):
@@ -95,7 +104,7 @@ def step(c, s, held):
         s['done'] = True
 
 
-def verdict(c, proof, elapsed_ms):
+def verdict(c, proof, elapsed_ms, *, precision=False):
     if not isinstance(proof, dict) or type(count := proof.get('ticks')) is not int or not c['prep'] <= count <= c['limit']:
         raise ValueError('Некорректное время работы машинки.')
     if count * c['tick_ms'] > elapsed_ms + 250:
@@ -112,12 +121,29 @@ def verdict(c, proof, elapsed_ms):
         changes[previous] = state
     result = initial(c)
     held = False
+    samples = heat_score = 0
+    releases = []
     for tick in range(1, count + 1):
         held = changes.get(tick, held)
+        strokes_before = len(result['strokes'])
         step(c, result, held)
+        if precision and c['mode'] == 'heat' and tick >= c['prep'] + 10:
+            samples += 1
+            middle = (result['low'] + result['high']) // 2
+            error = abs(result['value'] - middle)
+            heat_score += max(0, 1 - (error / (2 * c['width'])) ** 2)
+        elif precision and c['mode'] == 'press' and len(result['strokes']) > strokes_before and result['strokes'][-1]:
+            middle = (result['low'] + result['high']) // 2
+            releases.append(1 - (abs(result['value'] - middle) / c['width']) ** 2)
     if not result['done'] or result['tick'] != count:
         raise ValueError('Машинка ещё не закончила цикл.')
     power = result['progress']
+    if precision:
+        if c['mode'] == 'heat':
+            score = heat_score / max(samples, 1) * min(1, power / c['goal'])
+        else:
+            score = sum(releases) / 3
+        return score
     if c['mode'] == 'heat':
         grade = 'clean' if power >= c['goal'] and result['misses'] <= 8 else 'standard' if power * 2 >= c['goal'] and result['misses'] <= 38 else 'rough'
     else:

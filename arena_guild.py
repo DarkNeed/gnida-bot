@@ -193,6 +193,7 @@ class GuildMixin:
         from arena_encounters import create_encounter,set_intents
         from arena_guild_rules import art
         from arena_guild_scenery import assign_background
+        from pharmacy_stock import set_pharmacy_boost
         d=row['data'];classes,skills=self._fighter_catalog_locked()
         templates=mob_templates(d['contract'],node,len(row['members']))
         members=[dict(actor_id=u,fighter_id=u,personal=True,slave_owner=u) for u in row['members']]
@@ -200,7 +201,9 @@ class GuildMixin:
         combat.update(players=deepcopy(d['players']),rp_mode=False,guild_run_id=row['id'],guild_node=node['id'],
                       guild_scenery=assign_background(d['contract'],node),
                       guild_boss_room=node['kind']=='boss' and d['contract']['kind']!='hunt')
-        for p in combat['players'].values():p.update(selected=None,selected_target=None)
+        for p in combat['players'].values():
+            p.update(selected=None,selected_target=None)
+            set_pharmacy_boost(p['fighter'], self._pharmacy_boost_locked(p['actor_id']))
         for enemy,template in zip(combat['enemies'].values(),templates):
             enemy.update(guild_monster=template['guild_monster'],guild_sprite=art(template['guild_monster']))
             if template['guild_monster']=='chest_mimic':

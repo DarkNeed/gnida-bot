@@ -1,0 +1,53 @@
+АПТЕКА «БЕЗ АЛИБИ» · УПАКОВКИ V2
+
+Edits generated with the built-in imagegen tool, transparent_background=true.
+Image 1 for each edit is the source PNG used for the matching v1 sprite.
+The Mini App asset is a downsized WebP copy preserving transparency.
+
+melatrakhin-v2.webp
+Use case: precise-object-edit
+Asset type: isolated painted game inventory sprite, whole packaging visible, real transparent background.
+Input images: Image 1 is the existing edit target.
+Primary request: revise only the graphic treatment and colors of the packaging. Mauve carton becomes deep plum with rich fuchsia panels and a broad ivory front label. Print the name in high-contrast near-black and retain the original little keyhole motif as a small secondary graphic, below the name. Keep the open flap and the edges of the old cardboard.
+Text (verbatim): "МЕЛАТРАХИН". Spell it exactly М · Е · Л · А · Т · Р · А · Х · И · Н (all Cyrillic). This is the only text. Make it large and very legible at small game inventory scale, asymmetric textures outside of lettering; one line if possible. Lettering must be printed on the packaging facing the viewer, not floating.
+Invariants: preserve the original silhouette and orientation, rough painted texture and scuffed edges, worn grungy underground style. Brighter ink, not glossy or fantasy. One isolated object, centred with modest margins. Keep background genuinely transparent; no floor, no scene, no shadow outside the silhouette, no halo.
+
+necroglycine-v2.webp
+Use case: precise-object-edit
+Asset type: isolated painted game inventory sprite, whole packaging visible, real transparent background.
+Input images: Image 1 is the existing edit target.
+Primary request: revise only the graphic treatment and colors of the packaging. Keep the black glass jar, aged steel lid and tiny loose neck tag. Replace the faded jar label with a broad oxblood red and parchment label, with tall ivory lettering, a thin pointed arch and a subtle dark funerary floral line below the title.
+Text (verbatim): "НЕКРОГЛИЦИН". Spell it exactly Н · Е · К · Р · О · Г · Л · И · Ц · И · Н (all Cyrillic). This is the only text. Make it large and very legible at small game inventory scale, asymmetric textures outside of lettering; one line if possible. Lettering must be printed on the packaging facing the viewer, not floating.
+Invariants: preserve the original silhouette and orientation, rough painted texture and scuffed edges, worn grungy underground style. Brighter ink, not glossy or fantasy. One isolated object, centred with modest margins. Keep background genuinely transparent; no floor, no scene, no shadow outside the silhouette, no halo.
+
+depressants-v2.webp
+Use case: precise-object-edit
+Asset type: isolated painted game inventory sprite, whole packaging visible, real transparent background.
+Input images: Image 1 is the existing edit target.
+Primary request: revise only the graphic treatment and colors of the packaging. Keep the narrow silver foil blister, wrapped shut with the dimples intact. Add a broad deep cobalt printed foil band, with crisp ivory lettering. The whole label can be rotated along the long edge rather than compressed into small type. Give the cobalt panel faint descending indigo bars below the name, no additional text.
+Text (verbatim): "ДЕПРЕССАНТЫ". Spell it exactly Д · Е · П · Р · Е · С · С · А · Н · Т · Ы (all Cyrillic). This is the only text. Make it large and very legible at small game inventory scale, asymmetric textures outside of lettering; one line if possible. Lettering must be printed on the packaging facing the viewer, not floating.
+Invariants: preserve the original silhouette and orientation, rough painted texture and scuffed edges, worn grungy underground style. Brighter ink, not glossy or fantasy. One isolated object, centred with modest margins. Keep background genuinely transparent; no floor, no scene, no shadow outside the silhouette, no halo.
+
+zigacin-v2.webp
+Use case: precise-object-edit
+Asset type: isolated painted game inventory sprite, whole packaging visible, real transparent background.
+Input images: Image 1 is the existing edit target.
+Primary request: revise only the graphic treatment and colors of the packaging. Keep the old horizontal crimped tube and charcoal screw cap. Over the cream base add a saturated amber field carrying the name in bold black with two small charcoal angular inspection stripes at the end. No flags, runes, political marks or extra text.
+Text (verbatim): "ЗИГАЦИН". Spell it exactly З · И · Г · А · Ц · И · Н (all Cyrillic). This is the only text. Make it large and very legible at small game inventory scale, asymmetric textures outside of lettering; one line if possible. Lettering must be printed on the packaging facing the viewer, not floating.
+Invariants: preserve the original silhouette and orientation, rough painted texture and scuffed edges, worn grungy underground style. Brighter ink, not glossy or fantasy. One isolated object, centred with modest margins. Keep background genuinely transparent; no floor, no scene, no shadow outside the silhouette, no halo.
+
+mephedrone-v2.webp
+Use case: precise-object-edit
+Asset type: isolated painted game inventory sprite, whole packaging visible, real transparent background.
+Input images: Image 1 is the existing edit target.
+Primary request: revise only the graphic treatment and colors of the packaging. Keep the crinkled charcoal foil pouch, diamond silhouette and closed seal. Add a bright, broadly printed lime green block, with a dark wordmark and a few restrained off-register black line accents. Do not show any contents.
+Text (verbatim): "МЕФЕДРОН". Spell it exactly М · Е · Ф · Е · Д · Р · О · Н (all Cyrillic). This is the only text. Make it large and very legible at small game inventory scale, asymmetric textures outside of lettering; one line if possible. Lettering must be printed on the packaging facing the viewer, not floating.
+Invariants: preserve the original silhouette and orientation, rough painted texture and scuffed edges, worn grungy underground style. Brighter ink, not glossy or fantasy. One isolated object, centred with modest margins. Keep background genuinely transparent; no floor, no scene, no shadow outside the silhouette, no halo.
+
+heroin-v2.webp
+Use case: precise-object-edit
+Asset type: isolated painted game inventory sprite, whole packaging visible, real transparent background.
+Input images: Image 1 is the existing edit target.
+Primary request: revise only the graphic treatment and colors of the packaging. Keep the closed opaque vial and chipped cardboard tray, diagonal pose. Make the vial label deep petrol turquoise with a warm rust-orange stripe and broad ivory type. Label is an invented video game prop. No syringe or medical instructions.
+Text (verbatim): "ГЕРОИН". Spell it exactly Г · Е · Р · О · И · Н (all Cyrillic). This is the only text. Make it large and very legible at small game inventory scale, asymmetric textures outside of lettering; one line if possible. Lettering must be printed on the packaging facing the viewer, not floating.
+Invariants: preserve the original silhouette and orientation, rough painted texture and scuffed edges, worn grungy underground style. Brighter ink, not glossy or fantasy. One isolated object, centred with modest margins. Keep background genuinely transparent; no floor, no scene, no shadow outside the silhouette, no halo.

@@ -126,12 +126,14 @@ class NazarickDungeonMixin:
         from arena_nazarick import ORDER,load_stage
         from arena_encounters import create_encounter,set_intents
         from arena_nazarick_dungeon_rules import configure_enemy
+        from pharmacy_stock import set_pharmacy_boost
         d=row['data'];idx=d['checkpoint'];room=ROOMS[idx]
         if not d['players']:self._nzd_snapshot_locked(row)
         # At each saved checkpoint all fighters are restored, not their main accounts.
         players=deepcopy(d['baseline'])
         for p in players.values():
             p.update(selected=None,selected_target=None)
+            set_pharmacy_boost(p['fighter'], self._pharmacy_boost_locked(p['actor_id']), restored=True)
             if d['blessed']:
                 p['fighter']['effects'].append(dict(id='nz_plot_armor',kind='incoming_damage_multiplier',value=.5,duration=1000000,
                     name='Сюжетная броня',description='Входящий урон −50% до конца подземелья. Билет и выбор трофеев сохраняются.'))
