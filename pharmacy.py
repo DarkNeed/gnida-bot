@@ -40,6 +40,7 @@ PRODUCTS = {
     'zigacin': dict(name='Зигацин', note='Чем меньше знаешь, тем увереннее споришь.'),
     'mephedrone': dict(name='Мефедрон', note='Внутри шум. Иногда шум чего-то от тебя хочет.'),
     'heroin': dict(name='Героин', note='Режим «Не беспокоить», который включился сам.'),
+    'cocaine': dict(name='Кокаин', note='Срочное решение всех проблем. Проблемы просят не включать их в рассылку.'),
     'otpusk': dict(name='Отпускол', note='Отдохнуть можно. Вернуться — по согласованию.'),
     'delay': dict(name='Отсрочин', note='Не отменяет последствия. Переносит их на рабочее время.'),
 }
@@ -131,11 +132,14 @@ def take_choice(name):
 
 
 def product_for(machine, parts):
-    lead = next((p for p in parts if COMPONENTS[p][3] != 'form'), parts[0])
+    families = [COMPONENTS[p][3] for p in parts if COMPONENTS[p][3] != 'form']
+    if machine == 'heat' and families[:2] == ['awake', 'void']:
+        return 'cocaine'
+    lead = families[0] if families else 'form'
     return {
         'heat': {'calm': 'melatrakhin', 'awake': 'mephedrone', 'void': 'necroglycine', 'form': 'melatrakhin'},
         'press': {'calm': 'depressants', 'awake': 'zigacin', 'void': 'heroin', 'form': 'depressants'},
-    }[machine][COMPONENTS[lead][3]]
+    }[machine][lead]
 
 
 @lru_cache(maxsize=1)

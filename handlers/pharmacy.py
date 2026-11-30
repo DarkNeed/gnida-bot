@@ -20,8 +20,12 @@ KINDS = {'normal': '', 'side': ' · побочка', 'rare': ' · редкий �
 def scene_message(result):
     if 'error' in result:
         return html.escape(result['error'])
-    return (f'💊 <b>{html.escape(result["name"])}</b>{KINDS[result["kind"]]}\n\n'
-            f'Партия: {result["quality"]}%.\n{html.escape(result["story"])}\n\n<i>{html.escape(result["caption"])}</i>')
+    title = f'💊 <b>{html.escape(result["name"])}</b>'
+    story = html.escape(result['story'])
+    if not result['caption']:
+        return f'{title}\n\n{story}'
+    return (f'{title}{KINDS[result["kind"]]}\n\n'
+            f'Партия: {result["quality"]}%.\n{story}\n\n<i>{html.escape(result["caption"])}</i>')
 
 
 async def sell_command(db, message, argument):

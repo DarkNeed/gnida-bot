@@ -20,6 +20,7 @@ BOOSTS = {
     'zigacin': ('physical_attack', 'Физическая атака', 4, 14, 480, 2_700),
     'mephedrone': ('speed', 'Скорость', 3, 10, 120, 600),
     'heroin': ('max_hp', 'Максимум HP', 5, 18, 900, 5_400),
+    'cocaine': ('magic_attack', 'Магическая атака', 4, 14, 480, 2_700),
 }
 
 

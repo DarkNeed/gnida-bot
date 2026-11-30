@@ -148,7 +148,8 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         async with TestClient(TestServer(create_arena_app(self.db, self.bot, test_arena.TOKEN))) as client:
             self.assertEqual((await client.get('/pharmacy')).status, 200)
             for key in BOOSTS:
-                response = await client.get(f'/static/assets/pharmacy/products/{key}-v2.webp')
+                version = 'v1' if key == 'cocaine' else 'v2'
+                response = await client.get(f'/static/assets/pharmacy/products/{key}-{version}.webp')
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.content_type, 'image/webp')
                 await response.read()
@@ -201,7 +202,44 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
             await self.db.pharmacy_action(self.chat,actor,dict(payload,nonce=secrets.token_hex(16)))
         self.assertEqual(product_for('press',['ampoule','wax']), 'heroin')
         self.assertEqual(product_for('heat',['fridge','wax']), 'necroglycine')
-        self.assertEqual({product_for(m, [c, 'label']) for m in MACHINES for c in ['paste','powder','syrup']}, set(BOOSTS))
+        self.assertEqual({product_for(m, [c, 'label']) for m in MACHINES for c in ['paste','powder','syrup']},
+                         set(BOOSTS) - {'cocaine'})
+        self.assertEqual(product_for('heat', ['syrup', 'label', 'powder']), 'cocaine')
+        self.assertEqual(product_for('heat', ['powder', 'syrup']), 'necroglycine')
+        self.assertEqual(product_for('press', ['syrup', 'powder']), 'zigacin')
+
+    async def test_cocaine_craft_and_one_chat_message_for_magic_boost(self):
+        stage = (await self.start('heat', ['syrup', 'powder']))['stage']
+        self.assertEqual(stage['material_cost'], 1020)
+        proof, _ = self.simulate(stage)
+        with patch('pharmacy.time.time', return_value=stage['started'] + 21):
+            finished = await self.db.pharmacy_action(self.chat, 10, dict(op='finish', id=stage['id'], proof=proof))
+        self.assertEqual(finished['result']['product'], 'cocaine')
+        self.assertEqual(finished['lots'][0]['bonus']['label'], 'Магическая атака')
+        await self.seed_lot(product='cocaine', quality=70)
+
+        before = (await menu_view(self.db, 1, 10))['personal']
+        handler = create_pharmacy_router(self.db, 'TestBot', True).message.handlers[0].callback
+        message = SimpleNamespace(text='/принять Кокаин 70%', caption=None,
+            chat=SimpleNamespace(type='supergroup', id=self.chat),
+            from_user=SimpleNamespace(id=10, is_bot=False), message_id=10, reply=AsyncMock())
+        now = time.time()
+        with patch('pharmacy.time.time', return_value=now):
+            await handler(message)
+            message.reply.assert_awaited_once()
+            notice = message.reply.await_args.args[0]
+            self.assertTrue(notice.startswith('💊 <b>Кокаин</b>\n\n'))
+            self.assertEqual(notice.count('\n\n'), 2)
+            self.assertNotIn('Магическая атака', notice)
+            self.assertNotIn('Партия:', notice)
+            self.assertNotIn('<i>', notice)
+            after = (await menu_view(self.db, 1, 10))['personal']
+            self.assertEqual(after['pharmacy_boost']['percent'], 11)
+            self.assertEqual(after['pharmacy_boost']['until'], now + 2034)
+            self.assertGreater(after['stats']['magic_attack'], before['stats']['magic_attack'])
+            self.assertEqual(after['stats']['physical_attack'], before['stats']['physical_attack'])
+            pve = await self.db.arena_wasteland(1, 10)
+            self.assertEqual(json.loads(pve['state_json'])['sides']['a']['pharmacy_boost']['stat'], 'magic_attack')
 
     async def test_take_with_named_grade_only_spends_that_grade(self):
         with self.db.connection:
@@ -396,7 +434,14 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(verdict(stages[-1],proof,21_000,precision=True), .85)
 
     def test_quality_and_single_hp_snapshot(self):
-        self.assertEqual({k: len(v) for k, v in _reviewed_scenes().items()}, dict.fromkeys(BOOSTS, 30))
+        scenes = _reviewed_scenes()
+        self.assertEqual({k: len(v) for k, v in scenes.items()}, dict.fromkeys(BOOSTS, 30) | {'cocaine': 40})
+        self.assertEqual(len({story for _, _, story, _ in scenes['cocaine']}), 40)
+        for strength, kind, story, caption in scenes['cocaine']:
+            self.assertIn(strength, range(1, 6))
+            self.assertIn(kind, ('normal', 'side'))
+            self.assertEqual(story.count('\n\n'), 1)
+            self.assertFalse(caption)
         for key in BOOSTS:
             low, high = (boost_for(key, q, 0) for q in (10, 95))
             self.assertLess(low['percent'], high['percent'])

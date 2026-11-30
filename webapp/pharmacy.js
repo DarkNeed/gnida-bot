@@ -10,8 +10,8 @@
   const franc = n => Number(n).toLocaleString('ru-RU') + ' ₣';
   const img = (id, cls='') => /^[a-z]+$/.test(id) ? `<img class="sprite ${cls}" src="/static/assets/pharmacy/${id}-v2.webp" alt="" draggable="false">` : '';
   const button = (text, op, key='', cls='', disabled=false, attrs='') => `<button type="button" data-op="${op}" data-key="${esc(key)}" class="${cls}" ${disabled?'disabled':''} ${attrs}>${esc(text)}</button>`;
-  const spriteProducts = new Set(['melatrakhin','necroglycine','depressants','zigacin','mephedrone','heroin']);
-  const productImg = id => spriteProducts.has(id) ? `<img class="sprite product-sprite" src="/static/assets/pharmacy/products/${id}-v2.webp" alt="" draggable="false">` : '<span class="product-placeholder" aria-hidden="true">✚</span>';
+  const spriteProducts = new Set(['melatrakhin','necroglycine','depressants','zigacin','mephedrone','heroin','cocaine']);
+  const productImg = id => spriteProducts.has(id) ? `<img class="sprite product-sprite" src="/static/assets/pharmacy/products/${id}-${id==='cocaine'?'v1':'v2'}.webp" alt="" draggable="false">` : '<span class="product-placeholder" aria-hidden="true">✚</span>';
   const newNonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
   let data, tab = location.pathname==='/pharmacy-preview' && query.get('tab')==='stock' ? 'stock' : 'table', machine, parts = [], picked, busy = false, lastReceipt, sim, raf, offset = 0, purchase, holder;
   let selectedProduct = null, revealFresh = false;

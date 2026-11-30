@@ -219,7 +219,7 @@ function statusIcon(index,direction=''){
 function fighterStatuses(side){
   const items=[];
   const dose=side.pharmacy_boost;
-  if(dose)items.push({id:'pharmacy:boost',name:dose.name,icon:({physical_attack:4,physical_defense:6,magic_defense:6,evasion:7,speed:8,max_hp:15})[dose.stat]??15,
+  if(dose)items.push({id:'pharmacy:boost',name:dose.name,icon:({physical_attack:4,magic_attack:5,physical_defense:6,magic_defense:6,evasion:7,speed:8,max_hp:15})[dose.stat]??15,
     direction:'up',count:'+'+dose.percent+'%',detail:esc(dose.label)+' +'+esc(dose.percent)+'% · качество '+esc(dose.quality)+'%. Действует до конца этого боя.'});
   for(const e of side.effects||[]){
     const duration=Number(e.duration),kind=String(e.kind||'effect');

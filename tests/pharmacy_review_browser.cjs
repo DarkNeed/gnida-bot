@@ -18,13 +18,14 @@ const path = 'output/pharmacy-design-review';
       const view = page.frameLocator('iframe');
       const cards = view.locator('.product-card');
       await cards.last().waitFor();
-      assert.equal(await cards.count(), 6);
+      assert.equal(await cards.count(), 7);
       assert.equal(await view.locator('.dose-lot').count(), 0);
       assert.ok(await view.locator('.product-card img').evaluateAll(async imgs => {
         await Promise.all(imgs.map(img => img.decode()));
         return imgs.every(img => img.naturalWidth > 0);
       }));
       assert.ok(await view.locator('html').evaluate(e => e.scrollWidth <= e.clientWidth));
+      assert.match(await view.locator('[data-op=product][data-key=cocaine]').innerText(), /Магическая атака \+8–13%/);
       const atmosphere = view.locator('.pharm-atmosphere');
       assert.equal(await atmosphere.evaluate(e => getComputedStyle(e, '::before').animationName), 'pharm-drift');
       await page.screenshot({path: path + '/stock-' + width + '.png'});
