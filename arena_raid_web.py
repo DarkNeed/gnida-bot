@@ -16,6 +16,8 @@ from arena_pets import pet_cost
 from arena_encounters import MOBS
 from arena_casino import public_state as casino_public_state
 from arena_action_queue import cast_time
+from arena_identity import arena_identity
+from arena_cosmetics import public_hat_art
 
 
 async def raid_view(db, row, actor):
@@ -26,11 +28,17 @@ async def raid_view(db, row, actor):
     data = json.loads(row["data_json"]) if row["data_json"] else None
     boss_info = BOSSES.get(row.get("boss_id", "iron"), BOSSES["iron"])
     nazarick = bool(data and row.get('boss_id') == 'nazarick')
+    users = {}
+
+    async def chat_user(user):
+        if user not in users:
+            users[user] = await db.get_user(row['chat_id'], user)
+        return users[user]
 
     async def decorate(side, fighter, boss=False, character_slot=1, mob=False):
         mob_info = MOBS.get(side.get('mob_id')) if mob else None
         cls = classes.get(side["class_id"], classes["ragamuffin"])
-        user = await db.get_user(row["chat_id"], fighter) if fighter else None
+        user = await chat_user(fighter) if fighter else None
         side.update(
             name=(
                 side['name'] if mob or side.get('rp_sandbox') else boss_info["name"]
@@ -61,7 +69,7 @@ async def raid_view(db, row, actor):
             - 1
         )
         if not boss and not side.get('rp_sandbox'):
-            side.update(await db.arena_character_sprite_info(fighter,character_slot))
+            side.update(await db.arena_character_sprite_info(fighter,character_slot,hat_art=public_hat_art(side)))
         elif boss_info.get("sprite"):
             side["class_avatar_url"] = raid_boss_sprite(row.get('boss_id', 'iron'), data.get('phase', 1))
         if nazarick and boss:
@@ -223,6 +231,13 @@ async def raid_view(db, row, actor):
         for key, player in data["players"].items():
             player.pop('qte_result',None)
             await decorate(player["fighter"], player["fighter_id"],character_slot=player.get('character_slot',1))
+            if len(data['players']) > 1:
+                controller = player['actor_id']
+                identity = arena_identity(controller, await chat_user(controller), 'raid', row['token'])
+                if identity:
+                    if str(actor) not in data['players']:
+                        identity.pop('photo')
+                    player['fighter']['identity'] = identity
             if data.get('unified_version') == 3:
                 player['fighter']['show_brood_unit'] = True
             player['fighter'].pop('plagiarism_memory',None)

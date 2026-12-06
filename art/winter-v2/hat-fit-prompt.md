@@ -1,0 +1,5 @@
+# Шапка без видимой подкладки
+
+Исходник для редактирования: `webapp/assets/winter-v2/hat.webp`. Редактирование встроенным ImageGen с прозрачным фоном. Финальный мастер — `hat-fit-v2.png`, игровая версия — `webapp/assets/winter-v2/hat-fit-v2.webp`. Исходная шапка сохранена для старых декораций и эффектов.
+
+> Use case: precise-object-edit. Image 1 is the edit target, an isolated red Santa cap cutout used as a game overlay. Remove ONLY the visible beige-brown underside / inner opening just beneath the ivory fur trim by making that below-the-fur region genuinely transparent. No visible hollow, oval, inner lining or rear rim: the viewer should see only the outside cap, its front fur trim, and its existing pompom to the right. The front trim should have a shallow smooth lower edge, not a brown crescent, with no cast shadow outside. Preserve the original scarlet red velvet painting, its folds, ivory fur texture and overall orientation and silhouette everywhere else. Keep the full asset centered and uncropped with transparent margins; no backdrop, text, head or other objects. Ready to sit against a character’s forehead without covering the face.

@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import re
 import time
 from collections import OrderedDict
@@ -99,14 +100,21 @@ def int_field(data: dict, key: str, default=0) -> int:
 
 
 async def battle_view(db, row: dict, actor: int) -> dict:
+    from arena_identity import arena_identity
+    from arena_cosmetics import public_hat_art
     classes, skills = await db.get_fighter_catalog()
     state = json.loads(row["state_json"]) if row["state_json"] else None
     names = {}
+    users = {}
+    owners = {row['a_owner'], row['b_owner']}
+    show_identity = row['mode'] in {'personal', 'slaves'} and len(owners) == 2 and None not in owners
     for key in ("a", "b"):
         for kind in ("owner", "fighter"):
             user = row[key + "_" + kind]
             if user is not None:
-                info = await db.get_user(row["chat_id"], user) if user else None
+                if user not in users:
+                    users[user] = await db.get_user(row["chat_id"], user) if user else None
+                info = users[user]
                 names[key + "_" + kind] = (
                     info["display_name"]
                     if info
@@ -116,6 +124,13 @@ async def battle_view(db, row: dict, actor: int) -> dict:
         from arena_action_queue import direct_public_queue, cast_time
         for key, side in state["sides"].items():
             side["name"] = names.get(key + "_fighter", "Боец")
+            if show_identity:
+                owner = row[key + '_owner']
+                identity = arena_identity(owner, users.get(owner), 'battle', row['token'])
+                if identity:
+                    if actor not in owners:
+                        identity.pop('photo')
+                    side['identity'] = identity
             cls = classes.get(side["class_id"], classes["ragamuffin"])
             if row["mode"] == "wasteland" and key == "b":
                 prefix = (
@@ -141,7 +156,8 @@ async def battle_view(db, row: dict, actor: int) -> dict:
                 else "ragamuffin"
             )
             side.update(
-                await db.arena_character_sprite_info(row[key + "_fighter"] or 0,row.get(key+'_character_slot',1))
+                await db.arena_character_sprite_info(row[key + "_fighter"] or 0,row.get(key+'_character_slot',1),
+                                                    hat_art=public_hat_art(side))
             )
             side["skill_details"] = []
             from arena_rpg import prayer_actions
@@ -487,6 +503,8 @@ async def _menu_view(db, chat: int, actor: int) -> dict:
     result['casino']=await db.arena_casino_view(chat,actor)
     result["mirror_runs"] = mirror_runs
     result["mirror_title"] = await db.arena_mirror_title(actor)
+    result["cosmetics"] = await db.arena_cosmetics(actor)
+    result["personal"]["hat"] = await db.arena_hat_view(actor)
     result["raids"] = await db.arena_raid_list(chat, actor)
     reward_status = await db.arena_raid_reward_status(actor)
     result["raid_bosses"] = [
@@ -505,10 +523,15 @@ def create_arena_app(
     rp_publisher=None, guild_publisher=None, report_error=None, record_asset=None,
     defer_raid_changed=None,
 ) -> web.Application:
+    from arena_guild_avatars import GuildAvatarCache
+    from arena_identity import arena_identity, avatar_chat
+
     member_cache: OrderedDict[tuple[int, int], float] = OrderedDict()
+    avatars = GuildAvatarCache(bot)
 
     async def app_menu(chat,actor):
         result=await menu_view(db,chat,actor)
+        result['identity']=arena_identity(actor,await db.get_user(chat,actor),'menu',chat)
         result['characters']['payments_enabled']=pets_payments_enabled
         result['leaderboard']=await db.arena_leaderboard(actor)
         return result
@@ -579,7 +602,7 @@ def create_arena_app(
 
     async def index(request):
         return web.Response(
-            text=render_arena_index(ROOT),
+            text=render_arena_index(ROOT, winter_boss_hats=os.environ.get('ARENA_WINTER_BOSS_HATS') == '1'),
             content_type="text/html",
             headers={"Cache-Control": "no-store"},
         )
@@ -731,6 +754,22 @@ def create_arena_app(
         actor = request[ACTOR]
         await read_member(chat, actor)
         return web.json_response(await app_menu(chat, actor))
+
+    async def get_arena_avatar(request):
+        actor = request[ACTOR]
+        scope, context, target = (request.match_info[key] for key in ('scope', 'context', 'user'))
+        target = int(target)
+        chat = await avatar_chat(db, scope, context, actor, target)
+        headers = {'Cache-Control': 'private, no-store', 'Vary': 'X-Telegram-Init-Data',
+                   'X-Content-Type-Options': 'nosniff'}
+        if chat is None:
+            return web.Response(status=404, headers=headers)
+        await read_member(chat, actor)
+        value = await avatars.get(target)
+        if not value:
+            return web.Response(status=204, headers=headers)
+        data, mime = value
+        return web.Response(body=data, content_type=mime, headers=headers)
 
     async def get_leaderboard(request):
         chat = int(request.match_info["chat"])
@@ -892,6 +931,13 @@ def create_arena_app(
             raise ValueError("Некорректный запрос.")
         action = body.get("action")
         expected_slot=int_field(body,'character_slot',1)
+        if action=='cosmetic':
+            notice=await db.arena_cosmetic_equip(actor,body.get('slot'),body.get('cosmetic_id'))
+            return web.json_response(dict(notice=notice,menu=await app_menu(chat,actor)))
+        if action=='hat_fit':
+            if 'fit' not in body:raise ValueError('Не указана посадка шапки.')
+            notice=await db.arena_hat_fit(actor,expected_slot,body.get('sprite'),body['fit'])
+            return web.json_response(dict(notice=notice,menu=await app_menu(chat,actor)))
         if action=='combat_settings':
             if 'enabled' in body and type(body['enabled']) is not bool:raise ValueError('Некорректная настройка мини-игр.')
             if 'enabled' not in body and 'defense_mode' not in body:raise ValueError('Настройка не указана.')
@@ -1084,6 +1130,7 @@ def create_arena_app(
     app.router.add_get("/api/mirror/{token}", get_mirror)
     app.router.add_post("/api/mirror/{token}", post_mirror)
     app.router.add_get("/api/menu/{chat}", get_menu)
+    app.router.add_get(r"/api/arena/avatar/{scope:menu|battle|raid}/{context}/{user:\d+}", get_arena_avatar)
     app.router.add_get("/api/leaderboard/{chat}", get_leaderboard)
     app.router.add_post("/api/menu/{chat}", post_menu)
     app.router.add_post("/api/menu/{chat}/sprite", upload_sprite)
@@ -1094,7 +1141,7 @@ def create_arena_app(
     from arena_rp_web import register_rp
     register_rp(app, db, bot, ACTOR, require_member, read_member, raid_changed, rp_publisher)
     from arena_guild_web import register_guild
-    register_guild(app,db,bot,ACTOR,require_member,read_member,guild_publisher)
+    register_guild(app,db,bot,ACTOR,require_member,read_member,guild_publisher,avatars=avatars)
     from arena_kingdom_web import register_kingdom
     register_kingdom(app,db,bot,ACTOR,require_member,read_member)
     from arena_nazarick_dungeon_web import register_nazarick

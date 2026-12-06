@@ -206,11 +206,16 @@ class CharacterMixin:
                 self._character_switch_locked(user,slot)
             return 'Выбран персонаж №'+str(slot)+'.'
 
-    async def arena_character_sprite_info(self,user,slot=1):
+    async def arena_character_sprite_info(self,user,slot=1,*,hat_art=None):
         if not user:return dict(sprite_url=None,pixel_art=False)
         async with self._lock:
             if slot==self._character_active_locked(user):
                 row=self.connection.execute('SELECT sprite_key,pixel_art FROM arena_sprites WHERE chat_id=0 AND user_id=?',(user,)).fetchone()
             else:
                 row=self.connection.execute('SELECT sprite_key,pixel_art FROM arena_character_slots WHERE user_id=? AND slot=?',(user,slot)).fetchone()
-            return dict(sprite_url='/sprites/'+row['sprite_key']+'.png' if row and row['sprite_key'] else None,pixel_art=bool(row and row['pixel_art']))
+            result=dict(sprite_url='/sprites/'+row['sprite_key']+'.png' if row and row['sprite_key'] else None,
+                        pixel_art=bool(row and row['pixel_art']))
+            hat=self._arena_hat_view_locked(user,slot,hat_art|{result['sprite_url']}) if hat_art is not None else None
+            if hat:
+                result['hat']=hat
+            return result

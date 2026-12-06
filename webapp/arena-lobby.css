@@ -1,0 +1,63 @@
+.arena-lobby-tabs,.arena-lobby-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.arena-lobby-tabs button{min-height:44px;padding:7px 4px;font-weight:700}
+.arena-ui-button,.arena-refresh{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.arena-ui-button>span{min-width:0}
+.arena-ui-icon{display:block;width:17px;height:17px;flex:0 0 17px}
+.arena-refresh .arena-ui-icon{width:17px;height:17px}
+.arena-profile-actions .arena-primary-action{grid-column:1/-1;min-height:50px;font-size:16px}
+.arena-primary-action .arena-ui-icon{width:21px;height:21px;flex-basis:21px}
+.arena-lobby .arena-battle-tabs{margin:0}
+.arena-account{display:flex;align-items:center;gap:9px;min-width:0;margin-top:8px}
+.arena-account-text,.arena-profile-text{min-width:0}
+.arena-account strong,.arena-account small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.arena-account small{font-size:11px;color:var(--muted);margin-top:2px}
+.arena-tg-avatar{position:relative;display:inline-grid;place-items:center;box-sizing:border-box;width:38px;height:38px;flex:0 0 38px;overflow:hidden;border:1px solid #8cb7bf80;border-radius:50%;background:#233e50;color:#e3f1f5;font-size:12px;font-weight:800;line-height:1;text-shadow:none}
+.arena-tg-avatar>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.arena-combat-identity{min-width:0;position:relative;display:flex;align-items:center;gap:4px}
+.arena-combat-identity .arena-tg-avatar{width:17px;height:17px;flex-basis:17px;font-size:7px}
+.arena-combat-identity>.raid-order-dot{position:absolute;z-index:1;top:calc(50% - 9px);left:11px;width:6px;height:6px;margin:0;box-shadow:0 0 0 1px #0e1825}
+.arena-combat-identity .arena-combat-handle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arena-dressed-sprite{display:block;position:relative;object-fit:contain}
+.arena-dressed-sprite>img.arena-sprite-art{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;object-position:inherit;image-rendering:inherit;pointer-events:none}
+.nazarick-field .raid-enemy .raid-sprite.arena-dressed-sprite{width:100%}
+.arena-dressed-sprite>img.arena-fitted-hat{position:absolute;z-index:1;height:auto;max-width:none;max-height:none;visibility:hidden;pointer-events:none;user-select:none;filter:drop-shadow(0 1px 1px #200c1780)}
+.arena-wardrobe-actions{display:flex;flex-wrap:wrap;gap:8px}
+.arena-wardrobe-actions>button{flex:1 1 125px;min-height:43px}
+.arena-hat-fit p{margin:10px 0}
+.arena-hat-stage{display:grid;place-items:center;height:clamp(155px,30vh,255px);padding:18px 8px 8px;border:1px solid #466273;border-radius:10px;background:radial-gradient(ellipse at 50% 60%,#294357,#0d1b29)}
+.arena-hat-preview{width:100%;height:100%;touch-action:none;cursor:grab;user-select:none}
+.arena-hat-preview:active{cursor:grabbing}
+.arena-hat-preview>img.arena-fitted-hat{pointer-events:auto}
+.arena-hat-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;margin:12px 0}
+.arena-hat-controls label>span{display:flex;justify-content:space-between;gap:6px}
+.arena-hat-controls input[type=range]{width:100%;height:30px;margin:0;padding:0;accent-color:#ffd18a}
+.arena-hat-controls output{font-variant-numeric:tabular-nums;color:#ffd18a}
+.arena-lobby-tabs [aria-current="page"]{background:#284459;border-color:#8cb7bf;color:#f7f9ef;box-shadow:inset 0 -2px #9ccdc5}
+.arena-lobby-more{grid-column:1/-1;border:1px solid #527078;border-radius:11px;background:#182a34;padding:7px 10px}
+.arena-lobby-more summary{cursor:pointer;color:#d4e5e8;font-size:13px;padding:5px}
+.arena-lobby-more[open] .arena-lobby-links{padding:8px 0 1px}
+.arena-character-switch>.card{margin:8px 0 2px}
+.arena-lobby-links button{min-height:37px;padding:5px 3px;font-size:12px}
+.arena-season-banner{display:flex;gap:10px;align-items:center;justify-content:space-between;text-decoration:none;color:#ffedc9;padding:12px 14px;border-radius:12px;border:1px solid #9d7653;background:linear-gradient(90deg,#402921,#263a3b);font-size:10px;letter-spacing:.16em}
+.arena-season-banner b{display:block;font:700 21px/1.3 Georgia,serif;letter-spacing:0;color:#ffcd94}
+.arena-lobby .arena-profile-avatar{position:relative;width:88px;height:88px;flex:0 0 88px;overflow:hidden;isolation:isolate}
+.arena-lobby .arena-profile-avatar>img,.arena-lobby .arena-profile-avatar>.arena-dressed-sprite{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain}
+.arena-lobby .arena-profile-avatar>.arena-cosmetic-overlay{pointer-events:none}
+.arena-lobby .arena-profile-avatar.framed>.arena-fighter-portrait{inset:16%;width:68%;height:68%}
+.arena-title-tag{display:block;width:max-content;max-width:100%;margin:4px 0;color:#ffd3a0;font-size:12px;font-weight:700;overflow-wrap:anywhere}
+.arena-lobby .arena-profile-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
+.arena-profile-actions>button{min-height:44px;padding-inline:8px}
+.arena-wardrobe-preview{display:flex;align-items:center;gap:16px;margin:14px 0;padding:10px;background:#101e28;border-radius:12px}
+.arena-wardrobe-group{margin-top:16px}
+.arena-cosmetic-item{display:grid;grid-template-columns:39px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px;border:1px solid #42616d;border-radius:9px;margin:5px 0}
+.arena-cosmetic-item.is-equipped{border-color:#9ac2a5}
+.arena-cosmetic-item img,.arena-cosmetic-item>span{width:36px;height:36px;display:grid;place-items:center;object-fit:contain;color:#f6c885}
+.arena-cosmetic-item small{display:block;color:#adbecb;font-size:11px}
+@media(max-width:580px){
+  .arena-lobby-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .arena-lobby-tabs button{flex-direction:column;gap:4px;font-size:11px}
+  .arena-lobby-tabs .arena-ui-icon{width:15px;height:15px;flex-basis:15px}
+  .arena-lobby .arena-battle-tabs button{gap:4px;padding-inline:5px}
+  .arena-profile-actions>button{font-size:12px}
+  .arena-combat-identity .arena-combat-handle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+}

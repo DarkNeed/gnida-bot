@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 
-def render_arena_index(root: Path) -> str:
+def render_arena_index(root: Path, *, winter_boss_hats: bool = False) -> str:
     root = root.resolve()
     # Stat rather than read megabytes of JS/CSS on every app opening. Include
     # index.html and absent optional files so local edits/deployments invalidate
@@ -20,11 +20,13 @@ def render_arena_index(root: Path) -> str:
             signature.append(None)
         else:
             signature.append((info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino))
-    return _render_arena_index(root, tuple(signature))
+    html = _render_arena_index(root, tuple(signature))
+    return html.replace('<html lang="ru">', '<html lang="ru" data-winter-boss-hats="1">', 1) if winter_boss_hats else html
 
 
 REQUIRED_ASSETS = ("style.css", "battle-client", "arena-audio")
 OPTIONAL_ASSETS = (
+    "arena-lobby.css", "arena-hats.js",
     "mirror-dungeon.css", "mirror-dungeon.js",
     "holdings.css", "holdings-client", "npc-workers.js", "npc-workers.css",
     "qte-live", "qte-combined.js", "raid-intents.js", "raid-timeline.js",
@@ -51,6 +53,8 @@ def _render_arena_index(root: Path, signature: tuple) -> str:
     return (
         (root / "index.html")
         .read_text(encoding="utf-8")
+        .replace('href="/static/arena-lobby.css"', f'href="/static/arena-lobby.css?v={version}"')
+        .replace('src="/static/arena-hats.js"', f'src="/static/arena-hats.js?v={version}"')
         .replace('href="/static/mirror-dungeon.css"', f'href="/static/mirror-dungeon.css?v={version}"')
         .replace('src="/static/mirror-dungeon.js"', f'src="/static/mirror-dungeon.js?v={version}"')
         .replace('<script src="/static/holdings.js"', f'<link rel="stylesheet" href="/static/npc-workers.css?v={version}"><script src="/static/npc-workers.js?v={version}"></script><script src="/static/holdings.js"')

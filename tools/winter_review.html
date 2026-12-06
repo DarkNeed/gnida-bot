@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Мандариновое нашествие · Гнида-бот</title><link rel="stylesheet" href="/winter/winter.css"></head>
+<body class="winter-home">
+<div class="winter-snow" aria-hidden="true"></div>
+<main class="event-shell">
+<header class="event-top"><div class="event-brand"><span><img src="/static/assets/winter-v2/snowflake.webp" alt=""></span><div>ГНИДА-БОТ<small>НОВОГОДНИЙ ИВЕНТ · ДЕМО</small></div></div><button id="fx" class="event-quiet" type="button" aria-pressed="true"><img class="event-flake-icon" src="/static/assets/winter-v2/snowflake.webp" alt=""><span>Снег</span></button></header>
+<section class="event-hero"><div class="event-lights" aria-hidden="true"></div><div class="event-hero-copy"><p class="event-overline">ЁЛОЧНАЯ ПЛОЩАДЬ / СЕЗОН 01</p><h1>Мандариновое<br><em>нашествие</em></h1><p>Закупили десять ящиков мандаринов.<br>Мандарины закупили десять ящиков людей.</p></div><div class="event-scene" aria-hidden="true"><img class="hero-tree" src="/static/assets/winter-v2/tree.webp" alt=""><img class="hero-boss" src="/static/assets/winter-v2/boss.webp" alt=""><img class="hero-dash" src="/static/assets/winter-v2/dash.webp" alt=""></div></section>
+<section class="event-strip" aria-label="Тестовый инвентарь"><div><small>ДОЛЬКИ</small><strong><img src="/static/assets/winter-v2/slice.webp" alt=""><span id="slices">0</span></strong></div><div><small>КОСТОЧКИ</small><strong><img src="/static/assets/winter-v2/stone.webp" alt=""><span id="stones">0</span></strong></div><div><small>КОРОЛЕВСКИЕ КОСТОЧКИ</small><strong><img class="royal-stone" src="/static/assets/winter-v2/stone.webp" alt=""><span id="royal_stones">0</span></strong></div><div><small>ОПЫТ С САЛАТОВ</small><strong id="xp">0</strong></div><div><small>БОНУСНЫЕ ПОБЕДЫ</small><strong id="today">0 / 3</strong></div></section>
+<nav class="event-tabs" aria-label="Раздел ивента"><button data-tab="hunt" aria-pressed="true">01 <span>Нашествие</span></button><button data-tab="shop" aria-pressed="false">02 <span>Лавка</span></button><button data-tab="boss" aria-pressed="false">03 <span>Босс</span></button></nav>
+<div id="message" role="status" hidden></div>
+<section id="resume" class="event-active" hidden><div><b>Бой не закончен</b><p>Можно вернуться к текущему касту или оставить бой.</p></div><a id="resume-link" class="event-primary">Продолжить</a><button data-action="leave" class="event-quiet">Оставить бой</button></section>
+<section id="panel" class="event-panel" aria-live="polite"></section>
+<details class="event-settings"><summary>Настройки боя и проверки</summary><div><label>Защита <select id="defense"><option value="dodge">Уклонение</option><option value="block">Блок</option></select></label><label><input id="party" type="checkbox"> Дед Мороз на подмене — союзник под управлением бота</label><label><input id="fast" type="checkbox"> Быстрая проверка без мини-игр</label></div></details>
+<footer class="event-footer"><span>Тестовая ёлка · без реальных наград</span><a href="/winter/arena">Главное меню арены ↗</a><a href="/winter/arena?view=wardrobe">Титулы и рамки ↗</a></footer>
+</main><script src="/winter/winter_snow.js"></script><script src="/winter/winter.js"></script></body></html>

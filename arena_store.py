@@ -49,6 +49,7 @@ from arena_equipment_store import EquipmentMixin
 from arena_kingdom import KingdomMixin
 from arena_nazarick_dungeon import NazarickDungeonMixin
 from arena_content_cache import custom_class, custom_skill
+from arena_cosmetics import ArenaCosmeticsMixin
 
 OWNER_RECORD_XP = 2
 ARENA_PREPARATION_SECONDS = 3 * 60 * 60
@@ -65,7 +66,7 @@ def utc_timestamp() -> int:
     return int(time.time())
 
 
-class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArenaMixin, CharacterMixin, ArenaQteMixin, RPMixin, GuildMixin, EquipmentMixin, KingdomMixin, NazarickDungeonMixin):
+class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArenaMixin, CharacterMixin, ArenaQteMixin, RPMixin, GuildMixin, EquipmentMixin, KingdomMixin, NazarickDungeonMixin, ArenaCosmeticsMixin):
     def _connect_arena(self) -> None:
         self._connect_qte()
         self._connect_rp()
@@ -73,6 +74,7 @@ class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArena
         self._connect_kingdom()
         self._connect_equipment()
         self._connect_nazarick_dungeon()
+        self._connect_arena_cosmetics()
         self.connection.executescript("""
             CREATE TABLE IF NOT EXISTS slave_profiles (
                 chat_id INTEGER NOT NULL,

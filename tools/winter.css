@@ -1,0 +1,196 @@
+:root{--winter-ink:#eff4e8;--winter-muted:#a4b9b6;--winter-night:#101b22;--winter-card:#172a30;--winter-line:#3b5657;--winter-gold:#ffce8a;--winter-warm:#f6ad5f;color-scheme:dark}
+.winter-home{margin:0;color:var(--winter-ink);font:15px/1.48 system-ui,sans-serif;background:radial-gradient(ellipse at 63% 0,#25434a,transparent 56%),#0e181f;min-height:100svh}
+.event-shell{width:min(1080px,calc(100% - 40px));margin:0 auto;padding:26px 0 20px;position:relative;z-index:1}
+.event-top,.event-brand,.event-section-top,.event-side,.event-active,.event-footer{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.event-top{margin-bottom:18px}
+.event-brand{gap:11px;justify-content:flex-start;font-family:Georgia,serif;letter-spacing:.1em;font-weight:700}
+.event-brand>span{display:grid;place-items:center;border:1px solid #567772;border-radius:50%;width:38px;height:38px;color:var(--winter-gold);font:22px/1 system-ui;background:#23423f}
+.event-brand small{display:block;color:var(--winter-muted);font:9px/1.5 system-ui;letter-spacing:.19em}
+.event-quiet,.event-primary,.event-tabs button,.winter-return button{min-height:40px;border:1px solid var(--winter-line);border-radius:8px;padding:8px 13px;background:#1a3034;color:var(--winter-ink);font:inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.event-quiet:hover{background:#294447}.event-quiet[aria-pressed=true]{border-color:#80a397;color:#e3f3d8}
+.event-primary{border-color:#f6c787;background:#ffcc8d;color:#32201b;font-weight:720;white-space:nowrap}
+.event-primary:hover:not(:disabled){background:#ffddb1}.event-shell :disabled{opacity:.46;cursor:not-allowed}
+.event-hero{position:relative;isolation:isolate;min-height:330px;display:flex;align-items:center;overflow:hidden;border-radius:20px;border:1px solid #557071;background:radial-gradient(ellipse at 77% 48%,#50645a,transparent 49%),linear-gradient(112deg,#16282e 24%,#2d4a4c 84%);box-shadow:0 16px 55px #08131566}
+.event-hero::after{content:"";position:absolute;z-index:-1;width:65%;height:115px;bottom:-49px;right:-8%;background:#b3c5ba;border-radius:55% 50% 0 0;opacity:.6;filter:blur(1px)}
+.event-hero-copy{padding:38px clamp(20px,5vw,61px);position:relative;z-index:2}
+.event-overline,.event-section-top small,.event-boss-layout small,.event-strip small,.event-item small{font-size:10px;letter-spacing:.17em;font-weight:750;color:#bfd7c3}
+.event-hero h1{font:700 clamp(38px,7vw,83px)/.98 Georgia,serif;letter-spacing:-.06em;margin:14px 0 16px;color:#ffefcf}
+.event-hero h1 em{font-weight:500;color:#ffba73}.event-hero p:last-child{color:#cee0d6;margin-bottom:0;line-height:1.5}
+.event-scene{position:absolute;inset:18px 0 0 42%;z-index:1;pointer-events:none}.event-scene img{position:absolute;bottom:7%;filter:drop-shadow(0 15px 13px #101f23aa)}
+.event-scene .hero-boss{width:57%;left:21%;bottom:4%;transform:rotate(-9deg)}.event-scene .hero-tree{width:52%;right:-1%;bottom:12%;transform:rotate(5deg)}.event-scene .hero-dash{width:29%;right:4%;bottom:0;transform:rotate(9deg)}
+.event-lights,.winter-fight .raid-field::after{pointer-events:none;content:"";position:absolute;top:0;left:0;right:0;height:26px;z-index:3;background:radial-gradient(circle,#ffd38c 0 3px,transparent 11px) 0 1px/94px 24px,radial-gradient(circle,#f07767 0 3px,transparent 11px) 23px 5px/94px 24px,radial-gradient(circle,#a7d9bb 0 3px,transparent 11px) 47px 0/94px 24px,radial-gradient(circle,#ead3fa 0 3px,transparent 11px) 68px 4px/94px 24px}
+.winter-snow{position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.36;background-image:radial-gradient(circle,#e9fdf3 0 1.5px,transparent 2.5px),radial-gradient(circle,#e8f8f5 0 1px,transparent 2px);background-size:111px 137px,173px 197px;animation:winter-fall 21s linear infinite}
+@keyframes winter-fall{to{background-position:55px 137px,-39px 197px}}
+.winter-quiet .winter-snow,.winter-quiet .event-lights,.winter-quiet .raid-field::after{display:none}
+.event-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:15px 0;border:1px solid var(--winter-line);border-radius:12px;background:#15292d}
+.event-strip>div{padding:10px clamp(8px,2.5vw,23px);display:grid;gap:2px;border-right:1px solid #334b4b}.event-strip>div:last-child{border:0}
+.event-strip strong{color:var(--winter-gold);font:700 26px Georgia,serif;font-variant-numeric:tabular-nums}
+.event-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:20px 0 11px}.event-tabs button{justify-content:flex-start;gap:12px;color:#b8c7b4;font:700 12px system-ui}
+.event-tabs button span{font-size:15px;color:#f5f0e0}.event-tabs button[aria-pressed=true]{background:#77523a;color:#ffd59c;border-color:#b78962}
+.event-panel,.event-settings,.event-active,#message{padding:19px clamp(13px,2.5vw,25px);border:1px solid var(--winter-line);border-radius:13px;background:#17282e}
+.event-panel h2{font:700 clamp(27px,5vw,42px)/1.06 Georgia,serif;margin:5px 0 8px;color:#fff1d8;letter-spacing:-.026em}
+.event-panel p,.event-active p{color:var(--winter-muted);margin:0}.event-section-top,.event-boss-layout{margin-bottom:14px}
+.event-roster,.event-items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.event-roster article,.event-item{background:radial-gradient(ellipse at 52% 25%,#304a46,transparent 60%),#1a3033;border:1px solid #375152;border-radius:10px;padding:10px 13px;min-width:0}
+.event-roster img{display:block;width:min(132px,100%);height:100px;object-fit:contain;margin:0 auto 4px}.event-roster b,.event-item b{display:block;color:#fff0d4;font-size:16px}
+.event-roster p,.event-item p,.event-side p{font-size:13px;line-height:1.35}
+.event-side{margin-top:13px;padding:12px;border-radius:9px;border:1px solid #3d5755;background:#1d3438}.event-side img{width:84px}
+.event-settings{margin:12px 0;padding-top:10px;padding-bottom:10px}.event-settings summary{cursor:pointer;color:#c9dfd2}
+.event-settings>div{display:grid;gap:8px;margin-top:9px}.event-settings label{display:flex;gap:8px;align-items:center}.event-settings select{font:inherit;background:#203538;color:#eee;border:1px solid var(--winter-line);border-radius:7px;padding:4px 7px}
+.event-footer{font-size:12px;color:var(--winter-muted);flex-wrap:wrap}.event-footer a,.winter-return a{color:#fdcf9a}
+#message{margin-bottom:10px;color:#fff0c8;border-color:#9b7d57}.event-active{margin-bottom:10px;justify-content:flex-start}.event-active[hidden],#message[hidden]{display:none}
+.event-filters,.event-phase-buttons,.event-item-actions,.event-phase-list{display:flex;gap:8px;flex-wrap:wrap}.event-filters{margin:12px 0}
+.event-item{display:grid;grid-template-columns:44px minmax(0,1fr);gap:11px}.event-icon{width:44px;height:44px;border-radius:9px;display:grid;place-items:center;background:#283e40;border:1px solid #67807a;color:#ffdca3;font:27px Georgia,serif}.event-item small{font-size:9px}.event-item-actions{margin-top:12px}
+.event-boss-layout{display:grid;grid-template-columns:1.65fr 1fr;gap:20px;align-items:center}.event-boss-layout img{width:100%;max-height:240px}.event-phase-list{margin:16px 0}.event-phase-list span{padding:4px 8px;border:1px solid #674a44;border-radius:5px;color:#f4bc8c;background:#342c2c;font-size:12px}.event-boss-layout .event-prize{color:#f2c58e;margin:0 0 14px}
+.winter-live body{background:radial-gradient(ellipse at 60% 0,#25434a,transparent 60%),#101b22!important}.winter-live #app{position:relative;z-index:1}.winter-live :is(.card,.panel,.raid-actions,.raid-intent,.qte-window,.skill){border-color:#526c66!important;background-color:#172d30!important}.winter-live .top h1{color:#ffe9c4}.winter-live .eyebrow{color:#f3bf79}
+.winter-return{position:relative;z-index:2;display:flex;max-width:1000px;margin:0 auto;align-items:center;justify-content:space-between;padding:7px 15px;font:13px system-ui}.winter-return button{min-height:32px;padding:3px 9px}
+.winter-fight .raid-field{background:radial-gradient(ellipse at 74% 31%,#65727145,transparent 43%),radial-gradient(ellipse at 17% 90%,#bed6c9aa,transparent 51%),linear-gradient(159deg,#27414a,#172931)!important}.winter-fight .raid-field::after{top:3px;height:24px}
+.winter-fight .raid-art{position:relative}.winter-fight .raid-enemy .raid-sprite{object-fit:contain}
+.winter-fight[data-winter-cosmetic=trail] .raid-own .raid-ground{box-shadow:0 0 18px 5px #fda44e99}.winter-fight[data-winter-cosmetic=frame] .raid-own .raid-hud{outline:2px solid #b4e1e4}.winter-fight[data-winter-cosmetic=crate] .raid-own .raid-ground{border:3px dashed #dbb27d}
+@media(max-width:650px){.event-shell{width:calc(100% - 24px);padding-top:13px}.event-hero{min-height:268px}.event-hero-copy{padding:28px 15px 35px}.event-scene{inset:24px -28px 0 32%;opacity:.7}.event-scene .hero-boss{width:79%;left:13%}.event-scene .hero-tree{width:70%;right:-15%}.event-scene .hero-dash{width:31%;right:2%}.event-hero p:last-child{font-size:12px;text-shadow:0 1px 7px #102022,0 1px 4px #102022}.event-strip small{font-size:8px;letter-spacing:.07em}.event-strip strong{font-size:20px}.event-tabs{margin-top:12px;gap:5px}.event-tabs button{padding:7px;gap:4px;font-size:9px}.event-tabs button span{font-size:12px}.event-roster{gap:5px}.event-roster article{padding:5px 7px}.event-roster article b{font-size:12px}.event-roster img{height:64px}.event-roster p{font-size:10px}.event-items{grid-template-columns:1fr}.event-team-buttons,.event-active,.event-side{flex-wrap:wrap}.event-section-top{align-items:flex-start;flex-direction:column;gap:10px}.event-side .event-quiet{min-height:35px}.event-boss-layout{grid-template-columns:minmax(0,1fr) 87px;gap:4px}.event-boss-layout img{align-self:start;margin-top:24px}.event-boss-layout p{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.winter-snow{animation:none}}
+
+/* Painted winter set: mobile WebP cutouts and decor, only on the demo pages. */
+.event-brand>span img,.event-flake-icon{width:21px;height:21px;object-fit:contain}
+.event-hero{
+  background:linear-gradient(90deg,#101923d9 0%,#17222fa2 34%,#17222f14 71%),url('/static/assets/winter-v2/plaza-clear.webp') center 51%/cover;
+}
+.event-hero::after{content:none}
+.event-hero-copy{padding-top:52px}
+.event-scene .hero-tree{width:41%;right:4%;bottom:8%;height:84%;object-fit:contain}
+.event-scene .hero-boss{width:58%;left:18%;bottom:4%;max-height:86%;object-fit:contain;transform:rotate(-3deg)}
+.event-scene .hero-dash{width:25%;bottom:1%;right:4%;transform:rotate(4deg)}
+.event-lights,.winter-fight .raid-field::after{
+  background:url('/static/assets/winter-v2/garland.webp') top center/144px 51px repeat-x;
+  height:51px;
+}
+.winter-fight .raid-field::after{top:-3px;height:34px;background-size:100px 35px;z-index:1;opacity:.68}
+.winter-snow{
+  opacity:.42;background-image:url('/static/assets/winter-v2/snowflake.webp'),url('/static/assets/winter-v2/snowflake.webp');
+  background-size:8px 8px,13px 13px;background-repeat:no-repeat;
+  background-position:15vw 9vh,83vw 26vh;
+}
+.winter-snow::before,.winter-snow::after{
+  content:"";position:absolute;top:-15px;left:0;right:0;bottom:0;pointer-events:none;
+  background:radial-gradient(circle,#ddf2ff 0 1px,transparent 1.7px) 0 0/109px 133px,
+             radial-gradient(circle,#ebfaff 0 .8px,transparent 1.5px) 0 0/167px 107px;
+}
+.winter-snow::after{
+  background:url('/static/assets/winter-v2/snowflake.webp') 28vw 16vh/8px no-repeat,
+             url('/static/assets/winter-v2/snowflake.webp') 92vw 75vh/11px no-repeat,
+             url('/static/assets/winter-v2/snowflake.webp') 49vw 58vh/9px no-repeat,
+             url('/static/assets/winter-v2/snowflake.webp') 10vw 81vh/12px no-repeat,
+             url('/static/assets/winter-v2/snowflake.webp') 68vw 35vh/10px no-repeat;
+  opacity:.8;
+}
+.winter-snow{animation:none}
+.winter-snow::before{animation:winter-fall 22s linear infinite}
+.winter-snow::after{animation:winter-fall-flakes 13s ease-in-out infinite alternate}
+@keyframes winter-fall-flakes{from{transform:translate(0,-13vh)}to{transform:translate(28px,20vh)}}
+.event-strip strong{display:flex;align-items:center;gap:7px}
+.event-strip strong img{width:21px;height:21px;object-fit:contain}
+.event-strip .royal-stone{filter:sepia(1) saturate(3.2) brightness(1.45) drop-shadow(0 0 3px #fdd477)}
+@media(max-width:495px){
+  .event-strip{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .event-strip>div{grid-column:span 2}
+  .event-strip>div:nth-child(3){border-right:0}
+  .event-strip>div:nth-child(n+4){grid-column:span 3;border-top:1px solid #334b4b}
+}
+.event-item .event-icon img{width:88%;height:88%;object-fit:contain}
+.event-hard-boss{border-color:#a26e51}
+.event-hard-boss h3{margin:4px 0}
+.event-hard-boss small{color:#ffc390;font-weight:800;letter-spacing:.12em}
+.event-roster img{width:min(124px,100%);filter:drop-shadow(0 3px 5px #0d1718aa)}
+.winter-fight .raid-field{
+  background:linear-gradient(0deg,#1019269e,#151e2910 58%),url('/static/assets/winter-v2/plaza-clear.webp') 63% 59%/cover!important;
+  --winter-enemy-height:clamp(94px,14vw,150px);
+}
+.winter-fight .raid-field::before{background:none}
+.winter-fight .encounter-field .encounter-enemy{width:18%}
+.winter-fight .encounter-field .encounter-enemy .raid-art{height:var(--winter-enemy-height)}
+.winter-fight .encounter-field .enemy-0{right:4%;top:calc(54% - var(--winter-enemy-height))}
+.winter-fight .encounter-field .enemy-1{right:22%;top:calc(57% - var(--winter-enemy-height))}
+.winter-fight .encounter-field .enemy-2{right:40%;top:calc(59% - var(--winter-enemy-height))}
+@media(min-width:651px){
+  .winter-fight .encounter-field .raid-ally.slot-1{left:24%}
+}
+.winter-fight .raid-enemy .raid-sprite:not(.raid-strike-left):not(.raid-cast):not(.raid-hit){
+  object-position:center bottom;transform:none;animation:raid-idle 3s ease-in-out infinite;
+}
+.winter-fight img[src$="/winter/art/dash.svg"]{content:url('/static/assets/winter-v2/dash.webp')}
+.winter-fight img[src$="/winter/art/seeds.svg"]{content:url('/static/assets/winter-v2/seeds.webp')}
+.winter-fight img[src$="/winter/art/rot.svg"]{content:url('/static/assets/winter-v2/rot.webp')}
+.winter-fight img[src$="/winter/art/puddle.svg"]{content:url('/static/assets/winter-v2/puddle.webp')}
+.winter-fight img[src$="/winter/art/boss.svg"]{content:url('/static/assets/winter-v2/boss.webp')}
+.winter-fight img[src$="/winter/art/boss-2.svg"]{content:url('/static/assets/winter-v2/boss-2.webp')}
+.winter-fight img[src$="/winter/art/boss-3.svg"]{content:url('/static/assets/winter-v2/boss-3.webp')}
+.winter-fight[data-winter-cosmetic=frame] .raid-own .raid-hud .stat-button{
+  background:#183c4b url('/static/assets/winter-v2/frost.webp') center/100% 100% no-repeat;
+}
+.winter-fight[data-winter-frame=frost] .raid-own .raid-hud{
+  outline:1px solid #bad9e5;box-shadow:0 0 11px #bddfff39;
+}
+.winter-fight[data-winter-frame=frost] .raid-own .raid-hud .stat-button{
+  background:#183c4b url('/static/assets/winter-v2/frost.webp') center/100% 100% no-repeat;
+}
+.winter-fight[data-winter-cosmetic=crate] .raid-own .raid-art::before{
+  content:"";position:absolute;z-index:3;inset:auto auto 7% 6%;width:25%;height:25%;pointer-events:none;
+  background:url('/static/assets/winter-v2/shop-crate.webp') center bottom/contain no-repeat;
+}
+@media(max-width:650px){
+  .event-hero{background-position:53% 55%}
+  .event-hero-copy{padding-top:36px}
+  .event-lights{height:34px;background-size:99px 35px}
+  .event-scene .hero-tree{width:62%;height:74%;right:-5%;bottom:6%}
+  .event-scene .hero-boss{width:72%;left:26%;bottom:5%;max-height:63%}
+  .event-scene .hero-dash{display:none}
+  .event-strip strong img{width:14px;height:14px}
+  .winter-fight .encounter-field .encounter-enemy{width:23%}
+}
+@media(prefers-reduced-motion:reduce){
+  .winter-snow::before,.winter-snow::after,.winter-fight .raid-enemy .raid-sprite{animation:none!important}
+}
+
+/* Keep the larger boss anchored at the same ground line as before. */
+.winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]){
+  --winter-boss-height:clamp(188px,23vw,249px);
+  width:30%;right:0;top:calc(54% - var(--winter-boss-height));
+}
+.winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]) .raid-art{
+  height:var(--winter-boss-height);
+}
+.winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]) .raid-hud{
+  max-width:193px;margin-inline:auto;
+}
+.winter-fight .encounter-field:has(.raid-sprite[src*="/winter/art/boss"]) .enemy-1{
+  right:26%;top:calc(61% - var(--winter-enemy-height));
+}
+@media(max-width:650px){
+  .winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]){
+    --winter-boss-height:clamp(144px,37vw,175px);width:40%;right:0;
+  }
+  .winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]) .raid-hud{max-width:132px}
+  .winter-fight .encounter-field:has(.raid-sprite[src*="/winter/art/boss"]) .enemy-1{right:31%}
+}
+.winter-fight .encounter-field .encounter-enemy.enemy-1[data-winter-hard]{right:30%;top:calc(55% - var(--winter-enemy-height))}
+.winter-fight .encounter-field .encounter-enemy.enemy-2[data-winter-hard]{right:50%;top:calc(52% - var(--winter-enemy-height))}
+@media(max-width:650px){
+  .winter-fight .encounter-field .encounter-enemy.enemy-0[data-winter-hard]{top:6%}
+  .winter-fight .encounter-field .encounter-enemy.enemy-1[data-winter-hard]{right:42%;top:18%}
+  .winter-fight .encounter-field .encounter-enemy.enemy-2[data-winter-hard]{right:69%;top:14%}
+}
+.winter-snow:has(.winter-flake){background:none;overflow:hidden;opacity:1}
+.winter-snow:has(.winter-flake)::before,.winter-snow:has(.winter-flake)::after{content:none}
+.winter-flake{position:absolute;left:var(--left);top:-18px;width:var(--size);height:var(--size);background:var(--flake) center/contain no-repeat;opacity:var(--alpha);animation:winter-falling-crystal var(--time) var(--delay) linear infinite}
+.winter-flake[data-variant="1"]{--flake:url('/static/assets/winter-v2/flake-1.webp')}
+.winter-flake[data-variant="2"]{--flake:url('/static/assets/winter-v2/flake-2.webp')}
+.winter-flake[data-variant="3"]{--flake:url('/static/assets/winter-v2/flake-3.webp')}
+.winter-flake[data-variant="4"]{--flake:url('/static/assets/winter-v2/flake-4.webp')}
+.winter-flake[data-variant="5"]{--flake:url('/static/assets/winter-v2/flake-5.webp')}
+.winter-flake[data-variant="6"]{--flake:url('/static/assets/winter-v2/flake-6.webp')}
+@keyframes winter-falling-crystal{
+  from{transform:translate3d(0,0,0) rotate(0)}
+  to{transform:translate3d(var(--drift),calc(100vh + 36px),0) rotate(320deg)}
+}
+@media(max-width:650px){.winter-flake:nth-child(n+17){display:none}}
+@media(prefers-reduced-motion:reduce){.winter-flake{display:none}}

@@ -1,0 +1,433 @@
+"""Rules and native-arena adapters for the isolated New Year preview."""
+from copy import deepcopy
+import math
+from unittest.mock import patch
+
+from arena_engine import Skill, effect
+
+
+BOSS = 'Ублюдок ебаный'
+PHASES = ('Злая цедра', 'Голая мякоть', 'Последняя долька')
+QUOTES = ('Кто, блядь, заказал чистку?', 'А под шапкой была ещё одна шапка, сука!',
+          'Всё, пиздец. Теперь я без кожуры и без тормозов.')
+MOVES = {
+    'roll': ('Куда, блядь, покатился?', 15, 3.90, 'physical', 2, 3.5),
+    'juice': ('Щас в глаз брызнет', 16, 3.50, 'magic', 3, 3.5),
+    'hat': ('Хули вы тут все встали?', 17, 3.05, 'physical', 2, 3.1),
+    'final': ('Всё, пиздец, я почистился', 21, 4.30, 'magic', 2, 3.75),
+    'dash': ('Укатился по делам', 8, 2.25, 'physical', 2, 2.6),
+    'seeds': ('Косточки без предупреждения*', 11, 3.55, 'physical', 3, 3.75),
+    'rot': ('Срок годности вчера', 9, 3.10, 'magic', 2, 3.2),
+    'puddle': ('Лужа. Сюрприз.', 8, 2.25, 'magic', 1, 0),
+}
+MOBS = {
+    'dash': ('Шальной мандарин', 'Мелкий нарушитель', 42, 18, 11),
+    'seeds': ('Мандарин с косточками', 'Цитрусовый артиллерист', 64, 17, 14),
+    'rot': ('Подгнивший мандарин', 'Сомнительная свежесть', 49, 14, 13),
+}
+GEAR = {
+    'mittens': ('Варежки без пальцев', 'Руки', 34, 'Первый точный блок за бой: +10 энергии.'),
+    'pom': ('Шапка с помпоном возмездия', 'Голова', 38, 'Первое чистое уклонение: следующий навык до 1,25 времени стоит на 6 энергии меньше.'),
+    'lights': ('Гирлянда на честном слове', 'Талисман', 42, 'Один раз за бой: если каст стоил от 22 энергии и оставил не больше 20, верни 12 энергии на следующем действии.'),
+}
+SALADS = {'olivier': ('Оливье вчерашнее', 8, 65, 0), 'herring': ('Селёдка под бронёй', 17, 175, 3)}
+COSMETICS = {
+    'trail': ('Мандариновый след', 19), 'cap': ('Шапка на спрайт', 17),
+    'frame': ('Иней на рамке', 21),
+    'crown': ('Корона из второй шапки', 0), 'crate': ('Ящик с табличкой «Руки прочь»', 0),
+}
+TROPHY_PRICES = {'crate': 'stones', 'crown': 'royal_stones'}
+
+SKILLS = {
+    'winter_'+key: Skill('winter_'+key, vals[0], 'universal', 1, vals[3], vals[1],
+                        87 if key not in ('final','hat') else 92, 0, 0,
+                        cast_base=vals[2], description={
+                            'seeds': '* Предупреждение всё-таки есть.',
+                            'final': 'Дольки вылетают по касательной; за ними идёт волна с прорехой.',
+                        }.get(key,'Удар мандаринового нашествия.'))
+    for key, vals in MOVES.items()
+}
+SKILLS['winter_crack'] = Skill('winter_crack','Хлопушка','universal',1,'magic',25,100,23,1,
+                               cast_base=2.95,description='Тяжёлый выстрел праздничной хлопушкой.')
+SKILLS['winter_tap'] = Skill('winter_tap','Укол шпажкой','universal',1,'physical',11,100,6,0,
+                             cast_base=1.54,description='Короткая атака, чтобы успеть в окно.')
+SKILLS['winter_fizz'] = Skill('winter_fizz','Шампанское без градусов','universal',1,None,0,100,0,2,
+                              (effect('winter_fizz','resource',26,target='self'),),cast_base=2.05,
+                              description='Восстанавливает 26 энергии.')
+SKILLS['winter_aid'] = Skill('winter_aid','Перевязаться мишурой','universal',1,None,0,100,19,3,
+                             (effect('winter_aid','heal_pct',.24,target='self'),),cast_base=2.45,
+                             description='Восстанавливает 24% максимального HP.')
+LOADOUT = ['winter_tap','winter_crack','winter_fizz','winter_aid']
+HARD_WAVES = (('dash','seeds'), ('seeds','rot'), ('seeds','dash'))
+HARD_BUILDS = {
+    'warrior': ('warrior_knight', ('steel_charge','armor_split','warrior_execute','arch_warrior_knight'),
+                dict(max_hp=330,physical_attack=54,magic_attack=27,physical_defense=36,magic_defense=29,speed=24,evasion=16)),
+    'mage': ('mage_archmage', ('mana_shot','mana_blob','mana_focus','arch_mage_archmage'),
+             dict(max_hp=255,physical_attack=23,magic_attack=56,physical_defense=23,magic_defense=34,speed=20,evasion=15)),
+}
+
+
+def equip_demo_build(fighter, skills):
+    arch, loadout, stats = HARD_BUILDS[fighter['class_id']]
+    fighter['stats'].update(stats)
+    fighter.update(level=20, hp=stats['max_hp'], archclass_id=arch, archclass_stage=20,
+                   loadout=[key for key in loadout if key in skills])
+
+
+def peel():
+    return dict(id='winter_peel',kind='incoming_damage_multiplier',value=.58,
+                duration=999,name='Злая цедра',description='Прямой урон снижен на 42%.')
+
+
+def enemy(base, key, uid, party=False, hard=False):
+    boss = key == 'boss'
+    name, role, hp, speed, power = (BOSS, PHASES[0], 265, 16, 24) if boss else MOBS[key]
+    hp = round(hp * (1.63 if boss and party else 1.28 if party else 1))
+    fighter = deepcopy(base)
+    fighter.update(winter_unit=key, winter_role=role, name=name, hp=hp, resource=100,
+                   mob_id='custom', enemy_id=uid, controller_id=0, is_boss=False, rp_sandbox=True,
+                   effects=[], passive_details=[], loadout=['winter_'+i for i in
+                       (('roll','juice','hat','final') if boss else (key,))],
+                   cooldowns={}, mechanics={}, used_skills=[], own_turns=0, npc_tier=0)
+    fighter['stats'] = {**base['stats'], 'max_hp':hp, 'resource_max':100, 'speed':speed,
+                        'physical_attack':power, 'magic_attack':power,
+                        'physical_defense':14 if boss else 4, 'magic_defense':12 if boss else 3, 'evasion':0}
+    if hard:
+        hp = 1020 if boss else {'dash':112,'seeds':124,'rot':109}[key]
+        fighter.update(level=25 if boss else 22, hp=hp, is_boss=boss, winter_hard=True)
+        fighter['stats'].update(max_hp=hp, speed=22 if boss else 21,
+            physical_attack=55 if boss else 33, magic_attack=57 if boss else 34,
+            physical_defense=31 if boss else 16, magic_defense=33 if boss else 17)
+    if boss:
+        fighter['effects'].append(peel())
+        fighter.update(winter_phase=1,winter_phase_at=0)
+    return fighter
+
+
+def update_retinue(data):
+    if not data['winter'].get('hard'):
+        return
+    units=data['enemies']
+    boss=units['e1']
+    count=sum(units[key]['hp']>0 for key in ('e2','e3'))
+    boss['effects']=[e for e in boss['effects'] if e['id']!='winter_retinue']
+    if count and boss['hp']>0:
+        reduction=18*count
+        boss['effects'].append(dict(id='winter_retinue',kind='incoming_damage_multiplier',value=1-reduction/100,
+            duration=999,name='Мандариновая свита',stacks=count,
+            description=f'Живых приспешников: {count} / 2. Они снижают прямой урон по боссу на {reduction}%.'))
+
+
+def summon_pair(data, phase):
+    from arena_raid_engine import log_event
+    from arena_unified_queue import clock
+    units=data['enemies']
+    for key,kind in zip(('e2','e3'),HARD_WAVES[phase-1]):
+        units[key]=enemy(units[key],kind,key,party=True,hard=True)
+    q=clock(data)
+    q['pending']=[event for event in q['pending'] if event['actor'] not in ('e2','e3')]
+    update_retinue(data)
+    log_event(data,'e1','e1','Мандарин призвал двух приспешников. Свита прикрывает босса.',winter_event='summon_pair')
+
+
+def intents(data):
+    from arena_raid_engine import alive_players
+    players = list(alive_players(data))
+    if not players:
+        return
+    choices = {}
+    for key, unit in data['enemies'].items():
+        if unit['hp'] <= 0:
+            continue
+        kind, turn = unit['winter_unit'], unit['own_turns']
+        phase = unit.get('winter_phase',1)
+        if kind == 'boss':
+            sequence = (('roll','juice','hat'),('hat','juice','roll'),('final','hat','juice'))[phase-1]
+            kind = sequence[(turn-unit['winter_phase_at']) % len(sequence)]
+        area = kind in ('juice','final','rot','puddle') or kind=='seeds' and data['winter']['boss']
+        shift = {'e2':1,'e3':2}.get(key,0) if unit.get('winter_hard') else 0
+        target = players[(turn+(kind=='hat')+shift) % len(players)]
+        if kind == 'puddle':
+            target = unit.get('winter_puddle_target',target)
+        text = MOVES[kind][0]+(' · по всему отряду' if area and len(players)>1 else '')
+        choices[key] = dict(kind='attack',skill='winter_'+kind,targets=players if area else [target],text=text,area=area)
+    data['enemy_intents'] = choices
+    data['intent'] = dict(kind='encounter',targets=[],text=' · '.join(i['text'] for i in choices.values()))
+
+
+def advance_phase(data,skills):
+    from arena_raid_engine import log_event
+    from arena_unified_queue import clock
+    units = data['enemies']
+    boss = next((f for f in units.values() if f['winter_unit']=='boss'), None)
+    if boss is None:
+        return
+    phase, hp = boss['winter_phase'], boss['stats']['max_hp']
+    if phase==3 or boss['hp'] > round(hp*(.66 if phase==1 else .30)):
+        return
+    key = boss['enemy_id']
+    boss['hp'] = max(1, boss['hp'], round(hp*.30)+1 if phase==1 else 1)
+    boss.update(winter_phase=phase+1,winter_phase_at=boss['own_turns'],winter_role=PHASES[phase])
+    hard=data['winter'].get('hard')
+    boss['stats']['speed'] = ((22,27,33) if hard else (16,22,27))[phase]
+    boss['effects'] = [e for e in boss['effects'] if not e['id'].startswith(('winter_peel','winter_open'))]
+    data['phase'] = phase+1
+    data['dialogue'] = dict(speaker=BOSS,text=QUOTES[phase],persistent=True,id='winter-phase-'+str(phase+1))
+    q = clock(data)
+    q['pending'] = [e for e in q['pending'] if e['actor']!=key]
+    if hard:
+        summon_pair(data,phase+1)
+    for other in units.values():
+        if other.get('winter_unit') not in ('boss','puddle') and other['hp']<=0 and phase==1:
+            # A new independent artillery source arrives in phase two.
+            if other.get('winter_reserve'):
+                other['hp'] = other['stats']['max_hp']
+    intents(data)
+    log_event(data,key,key,'Фаза '+str(phase+1)+' · '+PHASES[phase]+'. '+QUOTES[phase],winter_event='phase')
+
+
+def guard_perks(data,released,guards):
+    from arena_raid_engine import alive_players, log_event
+    for key,p in alive_players(data).items():
+        f=p['fighter']; perks=f.setdefault('winter_perks',{})
+        mode=f.get('defense_mode','dodge')
+        for r in released:
+            source=r['source']
+            guard=guards.get(key,{}).get(source,{})
+            proof=guard.get('pattern_dodge',{})
+            if 'contacts' not in proof or proof.get('aborted'):
+                continue
+            contacts=proof['contacts']
+            perfect=any(c.get('outcome')=='perfect' for c in contacts)
+            clean=not any(c.get('weight',0)>0 for c in contacts)
+            if mode=='block':
+                clean=perfect
+            if perfect and 'mittens' in perks and not perks['mittens']:
+                perks['mittens']=True; gain=restore(f,10)
+                log_event(data,key,key,f'Варежки без пальцев: точный блок · +{gain} энергии.')
+            if mode=='dodge' and clean and 'pom' in perks and not perks['pom']:
+                perks['pom']='ready'
+                log_event(data,key,key,'Шапка с помпоном: следующий быстрый каст дешевле на 6.')
+            if clean and r['fighter'].get('winter_unit')=='boss' and data.get('phase',1)==1:
+                boss=data['enemies'][source]
+                if boss['hp']<=0 or any(e['id']=='winter_open' for e in boss['effects']):
+                    continue
+                boss['effects']=[e for e in boss['effects'] if e['id']!='winter_peel']
+                boss['effects'].append(dict(id='winter_open',kind='damage_taken_pct',value=.18,duration=1,
+                                           name='Содранная цедра',description='До следующего действия босса входящий урон +18%.'))
+                log_event(data,key,source,'Цедра треснула: окно до следующего действия босса.',winter_event='opening')
+
+
+def restore(f,amount):
+    gain=max(0,min(amount,f['stats']['resource_max']-f['resource']))
+    f['resource']+=gain
+    return gain
+
+
+def pattern(kind, i, x, y, angle):
+    """Shared vocabulary: walls, aimed fans, curved shots and orbit launches."""
+    out=[]; sign=1 if i%2==0 else -1
+    side=32 if sign>0 else 688
+    center=max(78,min(242,y))
+    orange='#ffa54e'; pale='#ffe4a3'; mint='#a4d899'
+    def add(shape, delay, life, weight, color=orange):
+        out.append((dict(shape,weight=weight,color=color,
+                         tier='heavy' if weight>=.5 else 'normal' if weight>=.25 else 'minor'), delay, life))
+    def shot(bx,by,a,v,r,delay=0,life=2,weight=.18,motif='winter_seed',color=pale,**extra):
+        add(dict(type='bullet',x=bx,y=by,vx=math.cos(a)*v,vy=math.sin(a)*v,r=r,motif=motif,**extra),
+            delay,life,weight,color)
+    def fan(bx,by,tx,ty,n,gap,v,delay=0,motif='winter_seed',weight=.17,color=pale):
+        aim=math.atan2(ty-by,tx-bx)
+        for j in range(n):
+            shot(bx,by,aim+(j-(n-1)/2)*gap,v,7,delay,2.15,weight,motif,color)
+    def disc(cx,cy,r,delay,life,weight,color=orange):
+        add(dict(type='circle',x=cx,y=cy,r=r,motif='winter_pulp'),delay,life,weight,color)
+    if kind in ('roll','dash'):
+        a=0 if sign>0 else math.pi
+        shot(side,center,a,380 if kind=='roll' else 300,19 if kind=='roll' else 12,
+             0,1.88,.54 if kind=='roll' else .31,'winter_fruit',orange)
+        if kind=='roll':
+            shot(720-side,center,a+math.pi,305,17,1.24,2.19,.49,'winter_fruit',orange,turn=sign*(-1 if i%2 else 1)*.57)
+            fan(720-side,center,360,320-center,3,.30,285,1.12)
+    elif kind=='juice':
+        fan(side,center,x,y,9,.145,390,0,'winter_juice',.24,orange)
+        fan(720-side,320-center,x,y,6,.19,326,.60)
+    elif kind=='hat':
+        aim=math.atan2(y-(48 if sign>0 else 272),x-side)
+        shot(side,48 if sign>0 else 272,aim,330,18,0,2.54,.58,'winter_hat','#ff7271',waveA=31*sign,waveF=4.2)
+        disc(max(52,min(668,x+sign*45)),center,53,.72,.32,.30)
+    elif kind=='final':
+        gap_angle=angle+.35
+        radial=math.tau/8
+        for j in range(8):
+            a=gap_angle+(j+.5)*radial
+            leave=.66+j*.095
+            shot(360+math.cos(a)*85,160+math.sin(a)*85,a,0,11,0,leave,.22,'winter_slice',orange,
+                 orbit=True,cx=360,cy=160,orbitAngle=a,orbitSpeed=1.58*sign,orbitRadius=85,spiral=0)
+            b=a+1.58*sign*leave
+            shot(360+math.cos(b)*85,160+math.sin(b)*85,b+sign*math.pi/2,375,12,
+                 leave,1.96,.32,'winter_slice',orange)
+        add(dict(type='ring',x=360,y=160,r=19,speed=240,gap=gap_angle,gapWidth=1.48,thickness=12),
+            1.22,1.26,.66,orange)
+    elif kind=='seeds':
+        fan(side,320-center,x,y,6,.23,308)
+    elif kind=='rot':
+        disc(max(60,min(660,x+sign*40)),center,51,0,.65,.35,mint)
+        fan(side,center,x,320-y,3,.21,225,.23,'winter_juice',.13,mint)
+    elif kind=='puddle':
+        disc(360,160,68,0,2.95,.43,mint)
+    return out
+
+
+def block_pattern(kind):
+    if kind=='puddle':
+        return [(2.25,0,'wave',.43)]
+    n = {'roll':8,'juice':13,'hat':9,'final':16,'dash':7,'seeds':10,'rot':8}[kind]
+    result=[]
+    for i in range(n):
+        at = 1.74+i*(6.87/(n-1))+(i%3)*.065
+        direction = (i*(3 if kind in ('hat','final') else 1)+ (i//3)*2)%8*math.pi/4
+        wave = kind in ('rot','final','roll') and (i%4==2 or i==n-1)
+        feint = kind in ('hat','final') and i%5==3
+        form = 'wave' if wave else 'feint' if feint else 'bolt' if kind in ('juice','seeds') else 'slash'
+        result.append((at,direction,form,.57 if wave else .32 if i%3==0 else .16))
+    return result
+
+
+def hooks(stack):
+    """Install adapters only for the lifespan of the loopback preview."""
+    import arena_action_queue as act
+    import arena_cultist_qte as patterns
+    import arena_engine as engine
+    import arena_encounters as enc
+    import arena_mirror_effects as gifts
+    import arena_raid_engine as raid
+    import arena_raid_web as raid_web
+    import arena_unified_queue as queue
+    native_intents, native_land, native_advance = enc.set_intents, act._land, queue.advance
+    native_prepare, native_block = patterns.prepare, patterns.block_threats
+    native_begin, native_submit, native_cost = queue._begin, queue.submit, gifts.gift_cost
+
+    def set_intents(data, skills=None):
+        return intents(data) if data.get('winter') else native_intents(data,skills)
+
+    def clamp_phase_land(data,released,guards,skills,rng):
+        result=native_land(data,released,guards,skills,rng)
+        if not data.get('winter'):
+            return result
+        guard_perks(data,released,guards)
+        for f in data['enemies'].values():
+            if f['winter_unit']=='boss' and f.get('winter_phase')==1 and not any(e['id'] in ('winter_open','winter_peel') for e in f['effects']):
+                f['effects'].append(peel())
+            if f['winter_unit']=='puddle' and any(r['source']==f['enemy_id'] for r in released):
+                f['hp']=0
+        advance_phase(data,skills)
+        update_retinue(data)
+        living=[f for f in data['enemies'].values() if f['hp']>0 and f['winter_unit']!='puddle']
+        for key, f in data['enemies'].items():
+            if living and f['winter_unit']=='rot' and f['hp']<=0 and not data['winter'].get('hard'):
+                f.update(winter_unit='puddle',winter_role='Осталась после гибели',name='Подгнившая лужа',
+                         hp=1,loadout=['winter_puddle'],effects=[],cooldowns={},winter_puddle_target=str(data['winter']['actor']))
+                f['stats']['max_hp']=1
+                q=queue.clock(data)
+                q['pending']=[e for e in q['pending'] if e['actor']!=key]
+                previous=dict(data['enemy_intents'])
+                intents(data)
+                for other in q['pending']:
+                    if other['actor'] in previous:
+                        data['enemy_intents'][other['actor']]=previous[other['actor']]
+                cast=next(iter(sorted((e for e in q['pending'] if e['actor'] in {u['enemy_id'] for u in living}),key=lambda e:e['end'])),None)
+                if cast:
+                    # A one-shot environmental hazard joins the next existing enemy release.
+                    target=data['enemy_intents'][key]['targets'][0]
+                    event=queue.schedule(q,key,'winter_puddle',target,cast['end']-q['time'])
+                    event['intent']=deepcopy(data['enemy_intents'][key])
+                raid.log_event(data,key,key,'Подгнил окончательно: лужа войдёт в следующую защиту.')
+        return result
+
+    def prepare(s,e,add,ident):
+        key=(ident or '').removeprefix('winter_')
+        if key not in MOVES or not ident.startswith('winter_'):
+            return native_prepare(s,e,add,ident)
+        for shape,delay,life in pattern(key,e['index'],s['player']['x'],s['player']['y'],e['angle']):
+            add(shape,delay,life)
+        return True
+
+    def block(p,seed,params):
+        ident=p['skill'].get('base_id','')
+        key=ident.removeprefix('winter_')
+        if not ident.startswith('winter_') or key not in MOVES:
+            return native_block(p,seed,params)
+        return [dict(id=f'block:{i}',at=at,angle=angle+(seed%8)*math.pi/4,kind=kind,
+                     weight=w,warning=max(.49,params['warning'])+(.10 if kind=='wave' else 0),
+                     tier='heavy' if w>=.5 else 'normal' if w>=.25 else 'minor',strike=0,resolved=False)
+                for i,(at,angle,kind,w) in enumerate(block_pattern(key))]
+
+    def advance(data, skills, rng=None):
+        result=native_advance(data,skills,rng)
+        if not data.get('winter'):
+            return result
+        actor, ally = str(data['winter']['actor']),str(data['winter']['ally'])
+        for _ in range(40):
+            ready = queue.ready(data)
+            if data['finished'] or data.get('_queue_wait') or actor in ready or ally not in ready:
+                return data
+            targets=[k for k,f in data['enemies'].items() if f['hp']>0]
+            if not targets:
+                return data
+            hard=data['winter'].get('hard')
+            target=next((k for k in targets if hard and k!='e1'),targets[0]) if hard else next((k for k in targets if data['enemies'][k]['winter_unit']=='boss'),targets[0])
+            fighter=data['players'][ally]['fighter']
+            # The helper's choices are real queue actions; a human can still
+            # intercept attacks until committing their own choice.
+            preferred='winter_aid' if fighter['hp']<fighter['stats']['max_hp']*.42 else 'winter_tap'
+            choices=(('mana_focus',) if fighter['resource']<20 else ('arch_mage_archmage','mana_blob','mana_shot'))+('defend',) if hard else (preferred,'winter_tap','defend')
+            for choice in choices:
+                try:
+                    queue.submit(data,ally,choice,target,skills,ident=queue.choice(data,ally))
+                    break
+                except ValueError:
+                    continue
+            result=native_advance(data,skills,rng)
+        return result
+
+    def submit(data,key,sid,target,skills,**kwargs):
+        f = queue.roster(data).get(key,{})
+        perks=f.get('winter_perks',{})
+        if not perks or sid not in SKILLS:
+            return native_submit(data,key,sid,target,skills,**kwargs)
+        original=skills[sid]
+        short=perks.get('pom')=='ready' and original.cost>0 and queue.duration(f,original)<=1.25
+        event=native_submit(data,key,sid,target,skills,**kwargs)
+        if short:
+            perks['pom']=True
+            f['winter_discount']=sid
+            raid.log_event(data,key,key,'Шапка с помпоном возмездия: −6 к стоимости каста.')
+        if perks.get('lights') is False and event['reserved']>=22 and f['resource']<=20:
+            perks['lights']='ready'
+        return event
+
+    def begin(data,key):
+        native_begin(data,key)
+        f=queue.roster(data).get(key,{})
+        f.pop('winter_discount',None)
+        if f.get('winter_perks',{}).get('lights')=='ready' and f.get('hp',0)>0:
+            f['winter_perks']['lights']=True
+            raid.log_event(data,key,key,'Гирлянда на честном слове: +'+str(restore(f,12))+' энергии.')
+
+    def cost(f,skill):
+        value=native_cost(f,skill)
+        if f.get('winter_discount')==skill.skill_id or (
+            f.get('winter_perks',{}).get('pom')=='ready' and skill.skill_id in SKILLS
+            and queue.duration(f,skill)<=1.25):
+            return max(0,value-6)
+        return value
+
+    for module,name,handler in (
+        (enc,'set_intents',set_intents),(act,'_land',clamp_phase_land),(queue,'advance',advance),
+        (queue,'submit',submit),(queue,'_begin',begin),(patterns,'prepare',prepare),(patterns,'block_threats',block),
+        (gifts,'gift_cost',cost),(engine,'gift_cost',cost),(raid_web,'gift_cost',cost),
+    ):
+        stack.enter_context(patch.object(module,name,handler))
+    stack.enter_context(patch.dict(raid.BOSS_SKILLS,SKILLS))
+    stack.enter_context(patch.dict(patterns.RHYTHM,{'winter_'+k:(v[4],v[5]) for k,v in MOVES.items()}))

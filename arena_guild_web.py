@@ -5,8 +5,8 @@ from aiogram.exceptions import TelegramAPIError
 from arena_guild_avatars import GuildAvatarCache
 
 
-def register_guild(app,db,bot,actor_key,require_member,read_member,publisher=None):
-    avatars=GuildAvatarCache(bot)
+def register_guild(app,db,bot,actor_key,require_member,read_member,publisher=None,*,avatars=None):
+    if avatars is None:avatars=GuildAvatarCache(bot)
     async def authorize(chat,actor,fresh=False):
         if type(chat) is not int or not await db.user_knows_chat(actor,chat):raise ValueError('Этот чат недоступен.')
         await db.arena_require_enabled(chat)
