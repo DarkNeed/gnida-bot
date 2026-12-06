@@ -616,7 +616,7 @@ class RaidMixin:
                 winter_info=(json.loads(row['encounter_json'])['winter']
                              if row.get('boss_id')==winter_store.RAID_ID else None)
                 if winter_info and action=='join':
-                    winter_store.validate_entry(self,row,actor,winter_info)
+                    winter_store.validate_entry(self,actor,winter_info)
                 if row.get('encounter_json') and json.loads(row['encounter_json']).get('nazarick_dungeon'):
                     raise ValueError('Отрядом и контрольными точками управляют через меню подземелья Назарика.')
                 protection=bool(row.get('encounter_json') and json.loads(row['encounter_json']).get('protection'))

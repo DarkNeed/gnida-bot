@@ -1647,7 +1647,7 @@ function winterUrl(id,tab=''){
 }
 function winterLobby(data){
   const share=data.invite_url?raidButton('Поделиться приглашением','winter-share','small'):'';
-  return '<div class="card"><span class="eyebrow">МАНДАРИНОВОЕ НАШЕСТВИЕ'+(data.winter_hard?' · LV.25':'')+'</span><h2>'+esc(data.boss_name)+'</h2><p>Отряд: '+data.participants.length+' / 3. Можно начать одному или дождаться союзников.'+(data.winter_hard?' Каждый участник — от 20-го уровня и с победой над обычным боссом.':'')+'</p><div class="stack">'+data.participants.map(p=>'<div>'+esc(p.name)+'</div>').join('')+'</div><p class="muted">На сбор — 10 минут. Для награды нужно участвовать в бою.</p>'+share+'</div>';
+  return '<div class="card"><span class="eyebrow">МАНДАРИНОВОЕ НАШЕСТВИЕ'+(data.winter_hard?' · LV.25':'')+'</span><h2>'+esc(data.boss_name)+'</h2><p>Отряд: '+data.participants.length+' / 3. Можно начать одному или дождаться союзников.'+(data.winter_hard?' Каждый участник должен победить обычного босса.':'')+'</p><div class="stack">'+data.participants.map(p=>'<div>'+esc(p.name)+'</div>').join('')+'</div><p class="muted">На сбор — 10 минут. Для награды нужно участвовать в бою.</p>'+share+'</div>';
 }
 function winterRaidResult(data){
   const d=data.data;

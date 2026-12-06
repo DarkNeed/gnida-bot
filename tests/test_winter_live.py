@@ -50,6 +50,12 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
     def headers(self,actor=10):
         return {'X-Telegram-Init-Data':signed(actor,int(time.time()))}
 
+    def set_level(self,actor,level):
+        xp=sum(xp_for_next_level(i) for i in range(1,level))
+        with self.db.connection:
+            self.db.connection.execute('UPDATE personal_profiles SET xp=?,level=?,progression_level=? WHERE user_id=?',
+                                       (xp,level,level,actor))
+
     async def act(self,op,actor=10,status=200,**fields):
         response=await self.http.post('/api/winter/1',json=dict(op=op,**fields),headers=self.headers(actor))
         self.assertEqual(response.status,status,await response.text())
@@ -129,10 +135,12 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await response.json())['invite_url'],'https://t.me/WinterFixtureBot?startapp=r_'+hard)
         with self.assertRaisesRegex(ValueError,'обычного босса'):
             await self.db.arena_raid_setup(hard,30,'join')
+        self.set_level(20,15)
         await self.db.arena_raid_setup(hard,20,'join')
         row=await self.db.arena_raid_setup(hard,10,'start')
         initial=json.loads(row['data_json'])
         self.assertEqual(len(initial['players']),2)
+        self.assertEqual(initial['players']['20']['fighter']['level'],15)
         self.assertEqual(initial['enemies']['e1']['level'],25)
         self.assertTrue(all(initial['enemies'][key]['hp']>100 for key in ('e2','e3')))
         await self.settle(hard,acted=(10,20))
@@ -148,12 +156,14 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         await self.settle(ordinary)
 
     async def test_hard_boss_can_start_solo_without_nerfs(self):
+        self.set_level(10,15)
         await self.unlock_hard()
         token=(await self.act('hard_boss'))['token']
         row=await self.db.arena_raid_setup(token,10,'start')
         self.assertEqual(row['status'],'active')
         data=json.loads(row['data_json'])
         self.assertEqual(set(data['players']),{'10'})
+        self.assertEqual(data['players']['10']['fighter']['level'],15)
         self.assertEqual((data['boss']['level'],data['boss']['hp']),(25,1020))
         self.assertTrue(all(data['enemies'][key]['hp']>100 for key in ('e2','e3')))
 

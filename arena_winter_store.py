@@ -132,15 +132,12 @@ def change_shop(value, op, key):
     raise ValueError('Действие недоступно.')
 
 
-def validate_entry(db, row, actor, info):
+def validate_entry(db, actor, info):
     year = require_open()
     if year != info['season']:
         raise ValueError('Этот праздничный отряд уже не в текущем сезоне.')
-    if info['kind'] == 'hard_boss':
-        if not wallet(db,year,actor)['boss_wins']:
-            raise ValueError('Каждому участнику нужно победить обычного босса.')
-        if db._arena_profile_locked(row['chat_id'],actor,True)['level'] < 20:
-            raise ValueError('Для усиленного босса каждому участнику нужен 20-й уровень.')
+    if info['kind'] == 'hard_boss' and not wallet(db,year,actor)['boss_wins']:
+        raise ValueError('Каждому участнику нужно победить обычного босса.')
 
 
 def start_combat(db, row, members, sources, classes, skills, info):
@@ -150,7 +147,7 @@ def start_combat(db, row, members, sources, classes, skills, info):
     hard = info['kind'] == 'hard_boss'
     boss = info['kind'] in {'boss','hard_boss'}
     for member in members:
-        validate_entry(db,row,member['actor_id'],info)
+        validate_entry(db,member['actor_id'],info)
     variants = info['pack']
     data = create_encounter(members,sources,classes,skills,['goblin']*len(variants),row['creator_id'])
     slots = len(members)
@@ -204,7 +201,7 @@ def create(db, chat, actor, year, kind, value, party):
             ('boss','dash','seeds') if kind == 'boss' else
             ('dash','rot','seeds') if kind == 'crate' else HUNT_PACKS[value['hunts']%len(HUNT_PACKS)])
     info = dict(season=year,kind=kind,pack=pack)
-    validate_entry(db,dict(chat_id=chat),actor,info)
+    validate_entry(db,actor,info)
     db._raid_validate_fighter_locked(chat,actor,actor,True,'')
     db._arena_require_choice_locked(chat,actor,True)
     token,now = secrets.token_urlsafe(12),int(time.time())
