@@ -308,3 +308,7 @@ dialog.audio-dialog,dialog.stats-dialog,dialog.holdings-dialog{
 .raid-field[data-boss="mimic"] .raid-enemy .raid-sprite{transform:none;animation:raid-player-idle 3s ease-in-out infinite}
 .raid-dialogue[data-boss="mimic"] .raid-dialogue-portrait{background-image:url('/static/assets/mimic.png');background-size:contain;background-position:center;background-repeat:no-repeat;image-rendering:auto}
 .raid-field[data-boss="mimic"][data-phase="3"] .raid-dialogue-portrait{background-image:url('/static/assets/mimic_final.png')}
+.raid-dialogue[data-boss="winter_mandarin"]{background:#301a18f5;border-color:#e7a264}
+.raid-dialogue[data-boss="winter_mandarin"] .raid-dialogue-portrait{background:#462f28 url('/static/assets/winter-v2/boss.webp') center/contain no-repeat}
+.raid-dialogue[data-boss="winter_mandarin"][data-phase="2"] .raid-dialogue-portrait{background-image:url('/static/assets/winter-v2/boss-2.webp')}
+.raid-dialogue[data-boss="winter_mandarin"][data-phase="3"] .raid-dialogue-portrait{background-image:url('/static/assets/winter-v2/boss-3.webp')}

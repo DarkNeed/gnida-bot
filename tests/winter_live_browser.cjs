@@ -22,11 +22,30 @@ const {chromium}=require('playwright');
     await page.getByRole('button',{name:'Салаты'}).click();
     await page.getByText('Оливье вчерашнее',{exact:true}).waitFor();
     await page.getByRole('button',{name:'03 Босс'}).click();
-    assert.equal(await page.getByRole('button',{name:'Вызвать усиленного →'}).isDisabled(),true);
     await page.getByRole('button',{name:'Собрать отряд'}).click();
     await page.getByRole('button',{name:'Поделиться приглашением'}).waitFor();
     await page.getByRole('button',{name:'Отменить сбор'}).click();
     await page.getByRole('heading',{name:'Сбор рейда закрыт'}).waitFor();
+    await page.getByRole('link',{name:'На Ёлочную площадь'}).click();
+    await page.getByRole('button',{name:'На охоту →'}).waitFor();
+    await page.getByRole('button',{name:'03 Босс'}).click();
+    await page.getByRole('button',{name:'Вызвать усиленного →'}).click();
+    await page.getByText(/Отряд: 1 \/ 3/).waitFor();
+    await page.getByRole('button',{name:'Начать бой'}).click();
+    const dialogue=page.locator('.raid-dialogue[data-boss="winter_mandarin"]');
+    await dialogue.waitFor();
+    assert.equal(await dialogue.locator('b').textContent(),'Ублюдок ебаный');
+    assert.deepEqual(await dialogue.evaluate(node=>{
+      const portrait=node.querySelector('.raid-dialogue-portrait'), phase=node.dataset.phase;
+      const urls=['1','2','3'].map(value=>{
+        node.dataset.phase=value;
+        return getComputedStyle(portrait).backgroundImage.match(/\/(boss(?:-[23])?\.webp)/)?.[1];
+      });
+      node.dataset.phase=phase;
+      return urls;
+    }),['boss.webp','boss-2.webp','boss-3.webp']);
+    await page.getByRole('button',{name:'Покинуть бой без награды'}).click();
+    await page.getByRole('button',{name:'Покинуть бой без награды'}).waitFor({state:'hidden'});
     await page.getByRole('link',{name:'На Ёлочную площадь'}).click();
     await page.getByRole('button',{name:'На охоту →'}).click();
     const enemies=page.locator('.winter-fight .raid-enemy .raid-sprite');
@@ -37,7 +56,7 @@ const {chromium}=require('playwright');
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('.winter-fight .raid-field')).backgroundImage.includes('plaza-clear.webp'));
     assert((await field.boundingBox()).width<=390);
     assert.deepEqual(errors,[]);
-    console.log('Live winter arena: signed entry, shop, boss lobby, hunt, mobile art OK');
+    console.log('Live winter arena: signed entry, shop, solo hard boss, phase portraits, hunt, mobile art OK');
   }finally{
     await browser.close();
   }

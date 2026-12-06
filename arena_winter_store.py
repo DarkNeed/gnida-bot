@@ -149,8 +149,6 @@ def start_combat(db, row, members, sources, classes, skills, info):
     from arena_unified_store import catalog, drive
     hard = info['kind'] == 'hard_boss'
     boss = info['kind'] in {'boss','hard_boss'}
-    if hard and len(members) < 2:
-        raise ValueError('Для усиленного босса нужны 2–3 игрока.')
     for member in members:
         validate_entry(db,row,member['actor_id'],info)
     variants = info['pack']

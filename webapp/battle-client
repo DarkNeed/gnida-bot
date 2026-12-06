@@ -1647,7 +1647,7 @@ function winterUrl(id,tab=''){
 }
 function winterLobby(data){
   const share=data.invite_url?raidButton('Поделиться приглашением','winter-share','small'):'';
-  return '<div class="card"><span class="eyebrow">МАНДАРИНОВОЕ НАШЕСТВИЕ'+(data.winter_hard?' · LV.25':'')+'</span><h2>'+esc(data.boss_name)+'</h2><p>Отряд: '+data.participants.length+' / 3. '+(data.winter_hard?'Нужно минимум двое. Каждый участник — от 20-го уровня и с победой над обычным боссом.':'Можно начать одному или дождаться союзников.')+'</p><div class="stack">'+data.participants.map(p=>'<div>'+esc(p.name)+'</div>').join('')+'</div><p class="muted">На сбор — 10 минут. Для награды нужно участвовать в бою.</p>'+share+'</div>';
+  return '<div class="card"><span class="eyebrow">МАНДАРИНОВОЕ НАШЕСТВИЕ'+(data.winter_hard?' · LV.25':'')+'</span><h2>'+esc(data.boss_name)+'</h2><p>Отряд: '+data.participants.length+' / 3. Можно начать одному или дождаться союзников.'+(data.winter_hard?' Каждый участник — от 20-го уровня и с победой над обычным боссом.':'')+'</p><div class="stack">'+data.participants.map(p=>'<div>'+esc(p.name)+'</div>').join('')+'</div><p class="muted">На сбор — 10 минут. Для награды нужно участвовать в бою.</p>'+share+'</div>';
 }
 function winterRaidResult(data){
   const d=data.data;
@@ -1665,7 +1665,8 @@ function nazarickBlessingPanel(data){
 function raidBar(value,max,label,key,cls=''){return '<div class="barline"><span>'+esc(label)+'</span><span data-vital-label="'+esc(key)+'">'+value+' / '+max+'</span></div><div class="bar '+cls+'">'+vitalFill(key,value,max)+'</div>';}
 function raidDialogue(data){
   const d=data.data?.dialogue;if(!d||data.status!=='active'&&!(data.boss_id==='whaler'&&data.status==='finished'))return '';
-  return '<div class="raid-dialogue" data-boss="'+esc(data.boss_id)+'" role="status" aria-live="polite"><div class="raid-dialogue-portrait"></div><div><b>'+esc(d.speaker||'ФУФЕЛШМЕРЦ')+'</b><p>'+esc(d.text)+'</p><small>'+esc(d.warning||'')+'</small></div></div>';
+  const boss=data.data?.winter?.boss?'winter_mandarin':data.boss_id;
+  return '<div class="raid-dialogue" data-boss="'+esc(boss)+'" data-phase="'+(Number(data.data?.phase)||1)+'" role="status" aria-live="polite"><div class="raid-dialogue-portrait" aria-hidden="true"></div><div><b>'+esc(d.speaker||data.boss_name||'')+'</b><p>'+esc(d.text)+'</p><small>'+esc(d.warning||'')+'</small></div></div>';
 }
 function raidSupport(data){
   if(data.boss_id!=='doofenshmirtz')return '';
@@ -1815,7 +1816,7 @@ function raidScreen(data,{vitals,casts,hold=false}={}){
     if(data.kind==='encounter')body=data.winter_event?winterLobby(data):encounterLobby(data);
     if(data.boss_id==='nazarick')body='<div class="card"><span class="eyebrow">НАЗАРИК · ПЯТЬ ПОЛНОЦЕННЫХ БОССОВ</span><h2>'+esc(data.boss_name)+'</h2><p>Шалтир → Демиург → Альбедо → ложный король → Аинз. У стражей и Пандоры по две фазы, у Аинза — шесть. От одного до трёх игроков, противники сменяют друг друга.</p><p>После каждого из трёх стражей отряд полностью восстанавливается, включая погибших. Между фазами и после Пандоры восстановления нет. После поражения можно единогласно принять благословение: переиграть текущего босса с «Сюжетной бронёй», отказавшись от билета для всей группы. Только один раз за поход.</p><p>Полная награда за весь рейд: одна случайная легендарная пассивка и 70% на билет смены класса без потери уровня. До 100 раундов на каждого противника.</p><p>Отряд: '+data.participants.length+' / 3</p>'+data.participants.map(p=>'<p>'+esc(p.name)+'</p>').join('')+'</div>';
     body+='<div class="card"><h3>'+(me?'Твой боец':data.is_master?'Присоединиться самому · необязательно':'Присоединиться')+'</h3><div class="stack">'+data.choices.map(c=>raidButton(esc(c.name),c.rp_template?'joinrp:'+c.rp_template:'join:'+(c.personal?'p':'s')+':'+c.fighter_id,me?.fighter_id===c.fighter_id&&me?.personal===c.personal&&(me?.rp_template||null)===(c.rp_template||null)?'primary':'',!me&&data.participants.length>=3)).join('')+'</div><p class="muted">'+(data.enterprise_defense?'Только обычные личные персонажи. Снимки фиксируются при старте; постоянная прогрессия не меняется.':data.winter_event?'Участвует твой личный персонаж с текущей сборкой. Боевые мини-игры включены.':data.kind==='encounter'?'Обычный персонаж использует текущую сборку; RP-персонаж — отдельный шаблон из /рп. Изменения сохраняются только внутри встречи.':'Перед стартом заверши обязательный выбор класса в меню арены. В рейде участвует твой личный персонаж.')+'</p></div>';
-    if(data.actor_id===data.creator_id)body+='<div class="row">'+raidButton(data.winter_event?'Начать бой':data.kind==='encounter'?'Начать встречу':'Начать рейд','start','primary',data.participants.length<(data.enterprise_defense||data.winter_hard?2:1)||data.participants.length>3)+raidButton('Отменить сбор','cancel','danger')+'</div>';
+    if(data.actor_id===data.creator_id)body+='<div class="row">'+raidButton(data.winter_event?'Начать бой':data.kind==='encounter'?'Начать встречу':'Начать рейд','start','primary',data.participants.length<(data.enterprise_defense?2:1)||data.participants.length>3)+raidButton('Отменить сбор','cancel','danger')+'</div>';
     if(me&&(data.actor_id!==data.creator_id||data.kind==='encounter'&&!data.winter_event))body+=raidButton('Выйти из отряда','leave');
   }else if(data.data){
     const d=data.data,own=d.players[String(data.actor_id)];

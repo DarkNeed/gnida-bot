@@ -127,8 +127,6 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         hard=(await self.act('hard_boss'))['token']
         response=await self.http.get('/api/raid/'+hard,headers=self.headers())
         self.assertEqual((await response.json())['invite_url'],'https://t.me/WinterFixtureBot?startapp=r_'+hard)
-        with self.assertRaisesRegex(ValueError,'2–3'):
-            await self.db.arena_raid_setup(hard,10,'start')
         with self.assertRaisesRegex(ValueError,'обычного босса'):
             await self.db.arena_raid_setup(hard,30,'join')
         await self.db.arena_raid_setup(hard,20,'join')
@@ -145,6 +143,20 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         first,second=[winter.wallet(self.db,self.year,key) for key in (10,20)]
         self.assertEqual((first['royal_stones'],second['royal_stones'],first['stones']),(0,1,1))
 
+    async def unlock_hard(self):
+        ordinary=(await self.act('boss'))['token']
+        await self.settle(ordinary)
+
+    async def test_hard_boss_can_start_solo_without_nerfs(self):
+        await self.unlock_hard()
+        token=(await self.act('hard_boss'))['token']
+        row=await self.db.arena_raid_setup(token,10,'start')
+        self.assertEqual(row['status'],'active')
+        data=json.loads(row['data_json'])
+        self.assertEqual(set(data['players']),{'10'})
+        self.assertEqual((data['boss']['level'],data['boss']['hp']),(25,1020))
+        self.assertTrue(all(data['enemies'][key]['hp']>100 for key in ('e2','e3')))
+
     async def test_season_gate_does_not_grant_demo_access(self):
         with patch.dict('os.environ',{'ARENA_WINTER_EVENT':''}):
             self.assertEqual(winter.season(date(2027,1,14)),2026)
@@ -155,6 +167,7 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(os.environ.get('WINTER_LIVE_BROWSER')=='1','optional Playwright smoke test')
     async def test_production_arena_in_browser(self):
+        await self.unlock_hard()
         script=Path(__file__).with_name('winter_live_browser.cjs')
         process=await asyncio.create_subprocess_exec(
             'node',str(script),env=dict(os.environ,WINTER_LIVE_URL=str(self.http.make_url('/')).rstrip('/'),
