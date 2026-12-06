@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock
 from pathlib import Path
 
 from aiogram.types import Chat, ChatMemberOwner, Message, MessageEntity, PhotoSize, User
+from aiogram.exceptions import TelegramRetryAfter
+from aiogram.methods import SendMessage
 from checkers import initial_board
 from custom_commands import CUSTOM_COMMAND_OWNER_ID
 from database import Database
@@ -892,11 +894,13 @@ class TargetResolutionTests(unittest.IsolatedAsyncioTestCase):
 
 class ChatRelayTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        router = create_router(SimpleNamespace(), kargassia_chat_id=-1001)
+        self.database=SimpleNamespace(relay_chat_ids=AsyncMock(return_value=[-1002,-1001,-1003,10]))
+        router = create_router(self.database, kargassia_chat_id=-1001)
         self.handler = next(
             item.callback for item in router.message.handlers
             if item.callback.__name__ == "sleepy_chat"
         )
+        self.announcement=next(item.callback for item in router.message.handlers if item.callback.__name__=='sleepy_announcement')
         self.user = User(
             id=10, is_bot=False, first_name="Сон", username="MisterSleeppy"
         )
@@ -958,6 +962,57 @@ class ChatRelayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(kwargs["caption"], "Новая подпись")
         self.assertEqual((kwargs["caption_entities"][0].offset,
                           kwargs["caption_entities"][0].length), (0, 13))
+
+    async def test_announcement_preserves_media_and_only_targets_reachable_chats(self):
+        self.bot.id=9000
+        self.bot.get_chat_member=AsyncMock(side_effect=lambda chat,user: SimpleNamespace(status='left' if chat==-1003 else 'member'))
+        message=self.message(caption='/оповещение 👋 Новости',photo=[object()],
+            caption_entities=[MessageEntity(type='bold',offset=15,length=7)])
+        await self.announcement(message,self.bot)
+        calls=[c.kwargs for c in self.bot.copy_message.await_args_list]
+        self.assertEqual([c['chat_id'] for c in calls],[-1002,-1001])
+        self.assertTrue(all(c['caption']=='👋 Новости' and c['caption_entities'][0].offset==3 for c in calls))
+        self.bot.send_message.assert_not_awaited()
+        self.assertIn('доставлено в 2 из 3',message.answer.await_args.args[0])
+
+    async def test_announcement_does_not_resend_media_when_follow_up_text_is_throttled(self):
+        self.database.relay_chat_ids.return_value=[-1001]
+        self.bot.id=9000
+        self.bot.get_chat_member=AsyncMock(return_value=SimpleNamespace(status='administrator'))
+        sticker=self.message()
+        sticker.sticker=object()
+        message=self.message(text='/оповещение Новость',reply_to_message=sticker)
+        self.bot.send_message.side_effect=[
+            TelegramRetryAfter(SendMessage(chat_id=-1001,text='Новость'),'retry',retry_after=0),
+            None,
+        ]
+        await self.announcement(message,self.bot)
+        self.bot.copy_message.assert_awaited_once()
+        self.assertEqual(self.bot.send_message.await_count,2)
+
+    async def test_announcement_keeps_chat_command_access(self):
+        message=self.message(text='/оповещение Новость')
+        message.from_user=self.user.model_copy(update={'username':'other_user'})
+        await self.announcement(message,self.bot)
+        self.database.relay_chat_ids.assert_not_awaited()
+        self.bot.send_message.assert_not_awaited()
+
+
+class RelayChatMembershipTests(unittest.IsolatedAsyncioTestCase):
+    async def test_registry_merges_known_groups_and_live_channels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db=Database(Path(directory)/'relay.sqlite3')
+            await db.connect()
+            try:
+                await db.upsert_chat(-1001,'Группа')
+                await db.upsert_chat(-1002,'Старая группа')
+                await db.record_relay_chat(-1002,False,2)
+                await db.record_relay_chat(-1002,True,1)
+                await db.record_relay_chat(-1003,True,3)
+                await db.upsert_chat(10,'Личный чат')
+                self.assertEqual(await db.relay_chat_ids(),[-1003,-1001])
+            finally:
+                await db.close()
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ from aiogram.exceptions import (
 )
 from aiogram.types import (
     CallbackQuery,
+    ChatMemberUpdated,
     ChatMemberAdministrator,
     ChatMemberOwner,
     ChatPermissions,
@@ -262,6 +263,7 @@ TOP_DONORS_RE = re.compile(
     re.IGNORECASE,
 )
 CHAT_RE = re.compile(r"^/чат(?:@\w+)?(?:\s|$)", re.IGNORECASE)
+ANNOUNCEMENT_RE = re.compile(r"^/оповещение(?:@\w+)?(?:\s|$)", re.IGNORECASE)
 RELEASE_RE = re.compile(r"^(?:[!/]освободить(?:@\w+)?|/отпустить(?:@\w+)?|отпустить\s+раба)(?:\s|$)", re.IGNORECASE)
 CHALLENGE_RE = re.compile(
     r"^вызов(?:\s+(кнб|бл[еэ]кджек|шашки))?"
@@ -509,10 +511,10 @@ def message_content(message: Message) -> str:
 
 
 def chat_relay_payload(
-    content: str, entities: list[MessageEntity] | None,
+    content: str, entities: list[MessageEntity] | None, pattern: re.Pattern[str] = CHAT_RE,
 ) -> tuple[str, list[MessageEntity]]:
-    """Remove /чат and shift Telegram's UTF-16 formatting offsets into the payload."""
-    match = CHAT_RE.match(content)
+    """Remove the relay command and shift Telegram's UTF-16 formatting offsets."""
+    match = pattern.match(content)
     if match is None:
         return "", []
     start = match.end()
@@ -533,6 +535,60 @@ def chat_relay_payload(
                 "length": entity_end - entity_start,
             }))
     return content[start:end], shifted
+
+
+def chat_relay_calls(message: Message, pattern: re.Pattern[str] = CHAT_RE):
+    payload, entities = chat_relay_payload(
+        message_content(message),
+        message.entities if message.text is not None else message.caption_entities,
+        pattern,
+    )
+    calls = []
+    source = None
+    replace = False
+    if message.caption is not None and message_has_relayable_media(message):
+        source, replace = message, True
+    elif message.reply_to_message and message_has_relayable_media(message.reply_to_message):
+        source = message.reply_to_message
+        replace = bool(payload and media_accepts_caption(source))
+    if source:
+        copy = dict(from_chat_id=source.chat.id, message_id=source.message_id)
+        if replace:
+            # An empty caption can cause Telegram to retain the original command text.
+            copy.update(caption=payload or "\u200b",caption_entities=entities,parse_mode=None)
+        calls.append(('copy_message',(),copy))
+    if payload and not replace:
+        calls.append(('send_message',(payload,),dict(entities=entities,parse_mode=None)))
+    return calls
+
+
+async def relay_with_backoff(send, *args, **kwargs):
+    try:
+        return await send(*args,**kwargs)
+    except TelegramRetryAfter as error:
+        if error.retry_after>30:
+            raise
+        await asyncio.sleep(max(0,error.retry_after))
+        return await send(*args,**kwargs)
+
+
+async def send_chat_relay(bot: Bot, chat_id: int, calls, *, retry=False) -> None:
+    for method,args,kwargs in calls:
+        send=getattr(bot,method)
+        if method=='copy_message':
+            args=()
+            kwargs=dict(kwargs,chat_id=chat_id)
+        else:
+            args=(chat_id,*args)
+        if retry:
+            await relay_with_backoff(send,*args,**kwargs)
+        else:
+            await send(*args,**kwargs)
+
+
+def relay_member_active(member):
+    status=member.status
+    return status not in ('left','kicked') and (status!='restricted' or member.is_member)
 
 
 def text_or_caption_regexp(pattern: re.Pattern[str], *, mode: str | None = None):
@@ -4869,52 +4925,70 @@ def create_router(
             parse_mode="HTML",
         )
 
+    relay_lock=asyncio.Lock()
+
+    @router.my_chat_member()
+    async def track_relay_chat(event: ChatMemberUpdated) -> None:
+        if event.chat.type in ('group','supergroup','channel'):
+            await database.record_relay_chat(event.chat.id,relay_member_active(event.new_chat_member),int(event.date.timestamp()))
+
+    @router.message(text_or_caption_regexp(ANNOUNCEMENT_RE))
+    async def sleepy_announcement(message: Message, bot: Bot) -> None:
+        if not is_mister_sleepy(message.from_user):
+            return
+        calls=chat_relay_calls(message,ANNOUNCEMENT_RE)
+        if not calls:
+            await message.answer('Напиши текст после /оповещение или приложи медиа.')
+            return
+        if relay_lock.locked():
+            await message.answer('Предыдущее оповещение ещё отправляется.')
+            return
+        async with relay_lock:
+            chats={chat for chat in await database.relay_chat_ids() if chat<0}
+            if kargassia_chat_id and kargassia_chat_id<0:
+                chats.add(kargassia_chat_id)
+            sent=skipped=failed=remaining=0
+            for index,chat in enumerate(sorted(chats)):
+                try:
+                    member=await relay_with_backoff(bot.get_chat_member,chat,bot.id)
+                    if not relay_member_active(member):
+                        skipped+=1
+                        continue
+                except (TelegramBadRequest,TelegramForbiddenError):
+                    skipped+=1
+                    continue
+                except TelegramRetryAfter:
+                    remaining=len(chats)-index
+                    break
+                except TelegramAPIError:
+                    failed+=1
+                    continue
+                try:
+                    await send_chat_relay(bot,chat,calls,retry=True)
+                    sent+=1
+                except TelegramRetryAfter:
+                    failed+=1
+                    remaining=len(chats)-index-1
+                    break
+                except TelegramAPIError:
+                    failed+=1
+                await asyncio.sleep(.15)
+        await message.answer(f'Оповещение: доставлено в {sent} из {len(chats)} чатов. Пропущено (бот не в чате или чат недоступен): {skipped}. Ошибок отправки: {failed}.'+
+                             (f' Не обработано из-за лимита Telegram: {remaining}.' if remaining else ''))
+
     @router.message(text_or_caption_regexp(CHAT_RE))
     async def sleepy_chat(message: Message, bot: Bot) -> None:
         if not is_mister_sleepy(message.from_user):
             return
-        payload, entities = chat_relay_payload(
-            message_content(message),
-            message.entities if message.text is not None else message.caption_entities,
-        )
         if kargassia_chat_id is None:
             await message.answer("Не задан KARGASSIA_CHAT_ID.")
             return
-        source_message: Message | None = None
-        replace_caption = False
-        if message.caption is not None and message_has_relayable_media(message):
-            source_message = message
-            replace_caption = True
-        elif (
-            message.reply_to_message
-            and message_has_relayable_media(message.reply_to_message)
-        ):
-            source_message = message.reply_to_message
-            replace_caption = bool(payload and media_accepts_caption(source_message))
-        if not payload and source_message is None:
+        calls=chat_relay_calls(message)
+        if not calls:
             await message.answer("Напиши текст после /чат или приложи медиа.")
             return
         try:
-            if source_message is not None:
-                copy_arguments = {
-                    "chat_id": kargassia_chat_id,
-                    "from_chat_id": source_message.chat.id,
-                    "message_id": source_message.message_id,
-                }
-                if replace_caption:
-                    # Telegram may retain the original caption when given an empty string.
-                    copy_arguments["caption"] = payload or "\u200b"
-                    copy_arguments["caption_entities"] = entities
-                    copy_arguments["parse_mode"] = None
-                await bot.copy_message(**copy_arguments)
-                if payload and not replace_caption:
-                    await bot.send_message(
-                        kargassia_chat_id, payload, entities=entities, parse_mode=None
-                    )
-            else:
-                await bot.send_message(
-                    kargassia_chat_id, payload, entities=entities, parse_mode=None
-                )
+            await send_chat_relay(bot,kargassia_chat_id,calls)
         except (TelegramBadRequest, TelegramForbiddenError) as error:
             await message.answer(
                 f"Не получилось отправить сообщение в Каргассию: "

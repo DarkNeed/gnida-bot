@@ -149,6 +149,11 @@ class Database(MessageActivityMixin, LeaderboardsMixin, TransferBatchMixin, Depo
                 title TEXT NOT NULL,
                 updated_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS relay_chat_membership (
+                chat_id INTEGER PRIMARY KEY,
+                active INTEGER NOT NULL CHECK (active IN (0, 1)),
+                updated_at INTEGER NOT NULL
+            );
 
             CREATE TABLE IF NOT EXISTS private_menu_chats (
                 user_id INTEGER PRIMARY KEY,
@@ -727,6 +732,24 @@ class Database(MessageActivityMixin, LeaderboardsMixin, TransferBatchMixin, Depo
             return self.connection.execute(
                 "SELECT chat_id, title FROM chats ORDER BY title, chat_id"
             ).fetchall()
+
+    async def record_relay_chat(self, chat_id: int, active: bool, at: int) -> None:
+        async with self._lock:
+            with self.connection:
+                self.connection.execute(
+                    """INSERT INTO relay_chat_membership(chat_id,active,updated_at) VALUES (?,?,?)
+                       ON CONFLICT(chat_id) DO UPDATE SET active=excluded.active,updated_at=excluded.updated_at
+                       WHERE excluded.updated_at>=relay_chat_membership.updated_at""",
+                    (chat_id,int(active),at))
+
+    async def relay_chat_ids(self) -> list[int]:
+        """Known chats, including channels registered via the bot's own member updates."""
+        async with self._lock:
+            return [row['chat_id'] for row in self.connection.execute(
+                """SELECT chat_id FROM chats WHERE chat_id<0 AND chat_id NOT IN
+                      (SELECT chat_id FROM relay_chat_membership WHERE NOT active)
+                   UNION SELECT chat_id FROM relay_chat_membership WHERE active AND chat_id<0
+                   ORDER BY chat_id""")]
 
     async def selected_menu_chat(self, user_id: int) -> int | None:
         async with self._lock:
