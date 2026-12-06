@@ -1646,7 +1646,8 @@ function winterUrl(id,tab=''){
   return '/winter-event?chat='+encodeURIComponent(id)+(tab?'&tab='+encodeURIComponent(tab):'')+hash;
 }
 function winterLobby(data){
-  const share=data.invite_url?raidButton('Поделиться приглашением','winter-share','small'):'';
+  const share=data.invite_published?'<p class="muted">Приглашение отправлено в чат.</p>':
+    data.can_publish_invite?raidButton('Отправить приглашение в чат','winter-share','small'):'';
   return '<div class="card"><span class="eyebrow">МАНДАРИНОВОЕ НАШЕСТВИЕ'+(data.winter_hard?' · LV.25':'')+'</span><h2>'+esc(data.boss_name)+'</h2><p>Отряд: '+data.participants.length+' / 3. Можно начать одному или дождаться союзников.'+(data.winter_hard?' Каждый участник должен победить обычного босса.':'')+'</p><div class="stack">'+data.participants.map(p=>'<div>'+esc(p.name)+'</div>').join('')+'</div><p class="muted">На сбор — 10 минут. Для награды нужно участвовать в бою.</p>'+share+'</div>';
 }
 function winterRaidResult(data){
@@ -2079,7 +2080,7 @@ async function raidAction(action,extra={}){
 async function pollRaid(){
   if(polling||busy||raidPlaying||demo||document.hidden||!raidCurrent||!['lobby','active'].includes(raidCurrent.status))return;
   const captured=raidCurrent.token;polling=true;
-  try{const data=await api('/api/raid/'+captured);if(!busy&&!raidPlaying&&raidCurrent?.token===captured&&(data.revision>raidCurrent.revision||rouletteAvailabilityKey(data)!==rouletteAvailabilityKey(raidCurrent)))await receiveRaid(data);}
+  try{const data=await api('/api/raid/'+captured);if(!busy&&!raidPlaying&&raidCurrent?.token===captured&&(data.revision>raidCurrent.revision||data.invite_published!==raidCurrent.invite_published||rouletteAvailabilityKey(data)!==rouletteAvailabilityKey(raidCurrent)))await receiveRaid(data);}
   catch(error){toast(error.message);}finally{polling=false;}
 }
 app.addEventListener('click',async event=>{
@@ -2101,9 +2102,8 @@ app.addEventListener('click',async event=>{
   if(cmd==='guild'){await openGuild(raidCurrent.chat_id,raidCurrent.guild_run_id);return;}
   if(cmd==='kingdom'){await openKingdom(raidCurrent.chat_id);return;}
   if(cmd==='target'){selectEncounterTarget(arg);return;}
-  if(cmd==='winter-share'&&raidCurrent.invite_url){
-    const share='https://t.me/share/url?url='+encodeURIComponent(raidCurrent.invite_url)+'&text='+encodeURIComponent('Собираю отряд на Мандариновое нашествие');
-    if(tg?.openTelegramLink)tg.openTelegramLink(share);else window.open(share,'_blank','noopener');
+  if(cmd==='winter-share'&&raidCurrent.can_publish_invite){
+    await raidAction('publish_invite');
     return;
   }
   if(cmd==='winter-continue'&&raidCurrent.winter_event){

@@ -46,6 +46,26 @@
       disc(clamp(x+sign*40,60,660),center,51,0,.65,.35,mint);
       fan(side,center,x,320-y,3,.21,225,.23,'winter_juice',.13,mint);
     }else if(k==='puddle')disc(360,160,68,0,2.95,.43,mint);
+    else if(k==='hunt_dash'){
+      const a=sign>0?0:Math.PI,offset=center<160?48:-48;
+      shot(side,center,a,430,15,0,1.88,.35,'winter_fruit',orange);
+      shot(720-side,center+offset,a+Math.PI,390,13,.56,1.94,.28,'winter_fruit',orange,{turn:sign*.21});
+      for(let j=0;j<4;j++)shot(side,center+offset*(j-1.5)*.52,a+sign*(j-1.5)*.095,365,6,.24+j*.045,1.85,.13);
+    }else if(k==='hunt_seeds'){
+      fan(side,320-center,x,y,9,.13,410);
+      fan(720-side,center,x,y,5,.19,365,.60,'winter_seed',.14);
+    }else if(k==='hunt_rot'){
+      disc(clamp(x+sign*35,60,660),center,51,0,.61,.32,mint);
+      fan(side,center,x,320-y,5,.18,340,.19,'winter_juice',.13,mint);
+      fan(720-side,320-center,x,y,4,.22,355,.66,'winter_juice',.13,mint);
+    }else if(k==='hunt_puddle'){
+      disc(360,160,68,0,2.95,.43,mint);
+      const gap=Math.atan2(y-160,x-360);
+      for(let j=0;j<6;j++){
+        const a=gap+(j+1)*tau/7;
+        shot(360+Math.cos(a)*55,160+Math.sin(a)*55,a,345,7,.36,1.32,.16,'winter_juice',mint);
+      }
+    }
     return true;
   }
   function block(p,seed,params){

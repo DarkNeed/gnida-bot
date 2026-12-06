@@ -85,7 +85,7 @@ class WinterRules(unittest.TestCase):
     def test_all_authored_patterns_match_browser(self):
         root=Path(__file__).resolve().parents[1]
         js=(root/'tools/winter_patterns.js').read_text(encoding='utf-8')
-        samples=[[key,i,x,y,a] for key in combat.MOVES for i,x,y,a in ((0,231,159,.6),(1,66,232,2.5))]
+        samples=[[key,i,x,y,a] for key in combat.MOVES for i,x,y,a in ((0,231,159,.6),(1,66,232,2.5),(0,707,9,.1),(1,9,309,3))]
         script=js.replace('__BLOCK_BOOK__',json.dumps({key:combat.block_pattern(key) for key in combat.MOVES})).replace('__RHYTHM__','{}')
         script+='''
 const cases=JSON.parse(require('node:fs').readFileSync(0,'utf-8'));
@@ -107,6 +107,17 @@ process.stdout.write(JSON.stringify(result));
             else:self.assertEqual(a,b)
         for sample,actual in zip(samples,result):
             with self.subTest(sample=sample): compare(combat.pattern(*sample),actual)
+
+    def test_hunt_projectiles_are_denser_and_faster_without_changing_boss_helpers(self):
+        from math import hypot
+        for key,count in (('dash',6),('seeds',14),('rot',9),('puddle',6)):
+            with self.subTest(key=key):
+                shapes=[p for p,_,_ in combat.pattern('hunt_'+key,0,240,170,0) if p['type']=='bullet']
+                self.assertEqual(len(shapes),count)
+                self.assertGreaterEqual(min(hypot(p['vx'],p['vy']) for p in shapes),330)
+                self.assertEqual(combat.block_pattern('hunt_'+key),combat.block_pattern(key))
+                if key!='puddle':
+                    self.assertEqual(combat.enemy({'stats':{}},key,'e1',hard=True)['loadout'],['winter_'+key])
 
 
 class WinterTrophyTests(unittest.IsolatedAsyncioTestCase):

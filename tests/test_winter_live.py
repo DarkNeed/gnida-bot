@@ -15,8 +15,11 @@ from aiohttp.test_utils import TestClient, TestServer
 from arena_engine import xp_for_next_level
 from arena_web import create_arena_app
 from database import Database
+from handlers.raids import RaidPublisher
 import arena_winter_store as winter
 from test_arena import TOKEN, signed
+
+CHAT = -1001234567890
 
 
 class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
@@ -30,10 +33,10 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         override.start()
         self.addCleanup(override.stop)
         self.year=winter.season()
-        await self.db.upsert_chat(1,'Ёлочная площадь')
+        await self.db.upsert_chat(CHAT,'Ёлочная площадь')
         for actor in (10,20,30):
-            await self.db.upsert_user(1,actor,None,f'Боец {actor}')
-            self.db._arena_profile_locked(1,actor,True)
+            await self.db.upsert_user(CHAT,actor,None,f'Боец {actor}')
+            self.db._arena_profile_locked(CHAT,actor,True)
             xp=sum(xp_for_next_level(i) for i in range(1,20))
             self.db.connection.execute('''UPDATE personal_profiles SET xp=?,level=20,class_id='warrior',
                 progression_level=20,progression_pending_level=0 WHERE user_id=?''',(xp,actor))
@@ -42,8 +45,12 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
             get_chat_member=AsyncMock(return_value=SimpleNamespace(
                 status='member',user=SimpleNamespace(is_bot=False))),
             get_user_profile_photos=AsyncMock(return_value=SimpleNamespace(photos=[])),
+            send_message=AsyncMock(return_value=SimpleNamespace(message_id=201)),
+            edit_message_text=AsyncMock(),
         )
-        self.http=TestClient(TestServer(create_arena_app(self.db,self.bot,TOKEN,arena_username='WinterFixtureBot')))
+        self.publisher=RaidPublisher(self.db,self.bot,'WinterFixtureBot')
+        self.http=TestClient(TestServer(create_arena_app(self.db,self.bot,TOKEN,
+            raid_changed=self.publisher.changed,rp_publisher=self.publisher)))
         await self.http.start_server()
         self.addAsyncCleanup(self.http.close)
 
@@ -57,7 +64,7 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
                                        (xp,level,level,actor))
 
     async def act(self,op,actor=10,status=200,**fields):
-        response=await self.http.post('/api/winter/1',json=dict(op=op,**fields),headers=self.headers(actor))
+        response=await self.http.post(f'/api/winter/{CHAT}',json=dict(op=op,**fields),headers=self.headers(actor))
         self.assertEqual(response.status,status,await response.text())
         return await response.json()
 
@@ -76,12 +83,12 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         start_xp=sum(xp_for_next_level(i) for i in range(1,19))
         with self.db.connection:
             self.db.connection.execute('UPDATE personal_profiles SET xp=?,level=19 WHERE user_id=10',(start_xp,))
-        denied=await self.http.post('/api/winter/1',json={'op':'hunt','actor':10})
+        denied=await self.http.post(f'/api/winter/{CHAT}',json={'op':'hunt','actor':10})
         self.assertEqual(denied.status,400)
         self.bot.get_chat_member.return_value.status='left'
         await self.act('hunt',status=400)
         self.bot.get_chat_member.return_value.status='member'
-        menu=await self.http.get('/api/menu/1',headers=self.headers())
+        menu=await self.http.get(f'/api/menu/{CHAT}',headers=self.headers())
         self.assertTrue((await menu.json())['winter_event'])
         first,repeat=await asyncio.gather(self.act('hunt'),self.act('hunt'))
         self.assertEqual(first,repeat)
@@ -92,6 +99,7 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
             view=await response.json()
             self.assertTrue(view['winter_event'])
             self.assertIn('/winter-v2/',view['data']['enemies']['e1']['sprite_url'])
+            self.assertEqual(view['data']['enemies']['e1']['loadout'],['winter_hunt_dash'])
             self.assertEqual(view['data']['players']['10']['fighter']['level'],19)
             if (view['qte'] or {}).get('challenge'):
                 break
@@ -114,7 +122,7 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         await self.act('buy',key='olivier')
         await self.act('eat',key='olivier')
         self.assertEqual(winter.wallet(self.db,self.year,10)['xp'],65)
-        profile=self.db._arena_profile_locked(1,10,True)
+        profile=self.db._arena_profile_locked(CHAT,10,True)
         self.assertEqual(profile['xp'],start_xp+65)
         self.assertNotEqual((await self.act('continue',previous=token))['token'],token)
         self.assertEqual(winter.wallet(self.db,self.year+1,10)['slices'],0)
@@ -131,8 +139,6 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('winter_cleaned',[x['id'] for x in await self.db.arena_cosmetics(10) if x['owned']])
         await self.act('buy',key='crown',status=400)
         hard=(await self.act('hard_boss'))['token']
-        response=await self.http.get('/api/raid/'+hard,headers=self.headers())
-        self.assertEqual((await response.json())['invite_url'],'https://t.me/WinterFixtureBot?startapp=r_'+hard)
         with self.assertRaisesRegex(ValueError,'обычного босса'):
             await self.db.arena_raid_setup(hard,30,'join')
         self.set_level(20,15)
@@ -143,6 +149,7 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(initial['players']['20']['fighter']['level'],15)
         self.assertEqual(initial['enemies']['e1']['level'],25)
         self.assertTrue(all(initial['enemies'][key]['hp']>100 for key in ('e2','e3')))
+        self.assertEqual(initial['enemies']['e2']['loadout'],['winter_dash'])
         await self.settle(hard,acted=(10,20))
         await self.act('buy',key='crown')
         await self.act('buy',key='crown',status=400)
@@ -167,20 +174,51 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((data['boss']['level'],data['boss']['hp']),(25,1020))
         self.assertTrue(all(data['enemies'][key]['hp']>100 for key in ('e2','e3')))
 
+    async def test_invite_is_standard_bot_card_published_once_by_creator(self):
+        token=(await self.act('boss',party=True))['token']
+        url='/api/raid/'+token
+        view=await (await self.http.get(url,headers=self.headers())).json()
+        self.assertTrue(view['can_publish_invite'])
+        self.bot.send_message.assert_not_called()
+        async def post(action,actor=10):
+            return await self.http.post(url,headers=self.headers(actor),json={'action':action})
+        self.assertEqual((await post('publish_invite',20)).status,400)
+        first,second=await asyncio.gather(post('publish_invite'),post('publish_invite'))
+        for response in (first,second):
+            self.assertEqual(response.status,200,await response.text())
+            self.assertTrue((await response.json())['invite_published'])
+        self.bot.send_message.assert_awaited_once()
+        args=self.bot.send_message.await_args.kwargs
+        self.assertEqual(args['chat_id'],CHAT)
+        self.assertIn('· командный рейд',args['text'])
+        self.assertIn('Участники: 1/3',args['text'])
+        buttons=args['reply_markup'].inline_keyboard
+        self.assertEqual(buttons[0][0].url,'https://t.me/WinterFixtureBot?startapp=r_'+token)
+        self.assertEqual(buttons[1][0].callback_data,'rr:join:'+token)
+        self.assertEqual(buttons[2][0].callback_data,'rr:start:'+token)
+        self.assertEqual((await post('join',20)).status,200)
+        self.assertIn('Участники: 2/3',self.bot.edit_message_text.await_args.args[0])
+        self.assertEqual((await post('start')).status,200)
+        self.assertIn('фаза 1/3',self.bot.edit_message_text.await_args.args[0])
+        await self.settle(token,acted=(10,20))
+        await self.publisher.changed(token)
+        self.assertIn('+32 долек',self.bot.edit_message_text.await_args.args[0])
+        self.assertEqual((await post('publish_invite')).status,400)
+
     async def test_season_gate_does_not_grant_demo_access(self):
         with patch.dict('os.environ',{'ARENA_WINTER_EVENT':''}):
             self.assertEqual(winter.season(date(2027,1,14)),2026)
             self.assertIsNone(winter.season(date(2027,1,15)))
         with patch.dict('os.environ',{'ARENA_WINTER_EVENT':'0'}):
             await self.act('hunt',status=400)
-            self.assertFalse((await (await self.http.get('/api/menu/1',headers=self.headers())).json())['winter_event'])
+            self.assertFalse((await (await self.http.get(f'/api/menu/{CHAT}',headers=self.headers())).json())['winter_event'])
 
     @unittest.skipUnless(os.environ.get('WINTER_LIVE_BROWSER')=='1','optional Playwright smoke test')
     async def test_production_arena_in_browser(self):
         await self.unlock_hard()
         script=Path(__file__).with_name('winter_live_browser.cjs')
         process=await asyncio.create_subprocess_exec(
-            'node',str(script),env=dict(os.environ,WINTER_LIVE_URL=str(self.http.make_url('/')).rstrip('/'),
+            'node',str(script),env=dict(os.environ,WINTER_LIVE_URL=str(self.http.make_url('/')).rstrip('/'),WINTER_LIVE_CHAT=str(CHAT),
               WINTER_LIVE_INIT=self.headers()['X-Telegram-Init-Data']),
         )
         try:

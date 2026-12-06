@@ -19,6 +19,10 @@ MOVES = {
     'rot': ('Срок годности вчера', 9, 3.10, 'magic', 2, 3.2),
     'puddle': ('Лужа. Сюрприз.', 8, 2.25, 'magic', 1, 0),
 }
+HUNT_UNITS = ('dash','seeds','rot','puddle')
+# New skill IDs keep previously issued defense proofs and the boss retinue
+# on their original choreography, even when a fight survives a deployment.
+MOVES.update({f'hunt_{key}': MOVES[key] for key in HUNT_UNITS})
 MOBS = {
     'dash': ('Шальной мандарин', 'Мелкий нарушитель', 42, 18, 11),
     'seeds': ('Мандарин с косточками', 'Цитрусовый артиллерист', 64, 17, 14),
@@ -78,7 +82,11 @@ def peel():
                 duration=999,name='Злая цедра',description='Прямой урон снижен на 42%.')
 
 
-def enemy(base, key, uid, party=False, hard=False):
+def move_key(kind, hunt=False):
+    return 'hunt_'+kind if hunt and kind in HUNT_UNITS else kind
+
+
+def enemy(base, key, uid, party=False, hard=False, *, hunt=False):
     boss = key == 'boss'
     name, role, hp, speed, power = (BOSS, PHASES[0], 265, 16, 24) if boss else MOBS[key]
     hp = round(hp * (1.63 if boss and party else 1.28 if party else 1))
@@ -86,7 +94,7 @@ def enemy(base, key, uid, party=False, hard=False):
     fighter.update(winter_unit=key, winter_role=role, name=name, hp=hp, resource=100,
                    mob_id='custom', enemy_id=uid, controller_id=0, is_boss=False, rp_sandbox=True,
                    effects=[], passive_details=[], loadout=['winter_'+i for i in
-                       (('roll','juice','hat','final') if boss else (key,))],
+                       (('roll','juice','hat','final') if boss else (move_key(key,hunt),))],
                    cooldowns={}, mechanics={}, used_skills=[], own_turns=0, npc_tier=0)
     fighter['stats'] = {**base['stats'], 'max_hp':hp, 'resource_max':100, 'speed':speed,
                         'physical_attack':power, 'magic_attack':power,
@@ -148,8 +156,9 @@ def intents(data):
         target = players[(turn+(kind=='hat')+shift) % len(players)]
         if kind == 'puddle':
             target = unit.get('winter_puddle_target',target)
-        text = MOVES[kind][0]+(' · по всему отряду' if area and len(players)>1 else '')
-        choices[key] = dict(kind='attack',skill='winter_'+kind,targets=players if area else [target],text=text,area=area)
+        move = move_key(kind,data['winter'].get('hunt_patterns',False))
+        text = MOVES[move][0]+(' · по всему отряду' if area and len(players)>1 else '')
+        choices[key] = dict(kind='attack',skill='winter_'+move,targets=players if area else [target],text=text,area=area)
     data['enemy_intents'] = choices
     data['intent'] = dict(kind='encounter',targets=[],text=' · '.join(i['text'] for i in choices.values()))
 
@@ -275,10 +284,33 @@ def pattern(kind, i, x, y, angle):
         fan(side,center,x,320-y,3,.21,225,.23,'winter_juice',.13,mint)
     elif kind=='puddle':
         disc(360,160,68,0,2.95,.43,mint)
+    elif kind=='hunt_dash':
+        a=0 if sign>0 else math.pi
+        offset=48 if center<160 else -48
+        shot(side,center,a,430,15,0,1.88,.35,'winter_fruit',orange)
+        shot(720-side,center+offset,a+math.pi,390,13,.56,1.94,.28,'winter_fruit',orange,turn=sign*.21)
+        for j in range(4):
+            shot(side,center+offset*(j-1.5)*.52,a+sign*(j-1.5)*.095,365,6,.24+j*.045,1.85,.13)
+    elif kind=='hunt_seeds':
+        fan(side,320-center,x,y,9,.13,410,0)
+        fan(720-side,center,x,y,5,.19,365,.60,weight=.14)
+    elif kind=='hunt_rot':
+        disc(max(60,min(660,x+sign*35)),center,51,0,.61,.32,mint)
+        fan(side,center,x,320-y,5,.18,340,.19,'winter_juice',.13,mint)
+        fan(720-side,320-center,x,y,4,.22,355,.66,'winter_juice',.13,mint)
+    elif kind=='hunt_puddle':
+        disc(360,160,68,0,2.95,.43,mint)
+        # The gap points toward the player when the puddle appears. Aim
+        # changes between hazards, but never while this wave is flying.
+        gap=math.atan2(y-160,x-360)
+        for j in range(6):
+            a=gap+(j+1)*math.tau/7
+            shot(360+math.cos(a)*55,160+math.sin(a)*55,a,345,7,.36,1.32,.16,'winter_juice',mint)
     return out
 
 
 def block_pattern(kind):
+    kind=kind.removeprefix('hunt_')
     if kind=='puddle':
         return [(2.25,0,'wave',.43)]
     n = {'roll':8,'juice':13,'hat':9,'final':16,'dash':7,'seeds':10,'rot':8}[kind]
@@ -313,8 +345,9 @@ def after_enemy_actions(data,released,guards,skills):
     living=[f for f in data['enemies'].values() if f['hp']>0 and f['winter_unit']!='puddle']
     for key, f in data['enemies'].items():
         if living and f['winter_unit']=='rot' and f['hp']<=0 and not data['winter'].get('hard'):
+            skill='winter_'+move_key('puddle',data['winter'].get('hunt_patterns',False))
             f.update(winter_unit='puddle',winter_role='Осталась после гибели',name='Подгнившая лужа',
-                     hp=1,loadout=['winter_puddle'],effects=[],cooldowns={},winter_puddle_target=str(data['winter']['actor']))
+                     hp=1,loadout=[skill],effects=[],cooldowns={},winter_puddle_target=str(data['winter']['actor']))
             f['stats']['max_hp']=1
             q=queue.clock(data)
             q['pending']=[e for e in q['pending'] if e['actor']!=key]
@@ -332,7 +365,7 @@ def after_enemy_actions(data,released,guards,skills):
                 if target is None:
                     continue
                 data['enemy_intents'][key]['targets']=[target]
-                event=queue.schedule(q,key,'winter_puddle',target,cast['end']-q['time'])
+                event=queue.schedule(q,key,skill,target,cast['end']-q['time'])
                 event['intent']=deepcopy(data['enemy_intents'][key])
             log_event(data,key,key,'Подгнил окончательно: лужа войдёт в следующую защиту.')
 

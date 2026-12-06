@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 
 from aiogram import F, Router
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -15,6 +16,8 @@ from arena_links import arena_link
 from arena_web import require_member
 from arena_raid_engine import BOSSES
 from arena_engine import BUILTIN_SKILLS
+from arena_winter_combat import BOSS as MANDARIN_BOSS
+from arena_winter_store import RAID_ID as WINTER_RAID_ID
 from handlers.routes import text_or_caption_regexp
 
 RAID_RE = re.compile(
@@ -115,6 +118,8 @@ class RaidPublisher:
                 user["display_name"] if user else str(p["actor_id"])
             )
         boss = BOSSES.get(row.get("boss_id", "iron"), BOSSES["iron"])
+        winter = (json.loads(row['encounter_json'])['winter']
+                  if row.get('boss_id') == WINTER_RAID_ID else None)
         if row.get('encounter_json') and json.loads(row['encounter_json']).get('protection'):
             text='🪓 <b>Орочья трудовая инспекция · защита предприятий</b>\nТри орка A-ранга, фиксированный уровень 19. Гильдия рэкета желает вам удачи. Бесплатно.\n'
             text+='\nОтряд: '+str(len(names))+'/3\n'+'\n'.join('• '+n for n in names.values())
@@ -146,11 +151,18 @@ class RaidPublisher:
             for key, player in data['players'].items():
                 text += f'\n{"🚪" if player["withdrawn"] else "⚔️"} {names.get(key, key)}: {player["fighter"]["hp"]} HP'
             return text + '\n\nДействия и выбор цели — в мини-приложении. На выбор — 2 минуты. Мастер может завершить встречу.'
-        text = f"👹 <b>{html.escape(boss['name'])}</b> · командный рейд\n"
+        name = (('Усиленный мандарин: ' if winter['kind']=='hard_boss' else '')+MANDARIN_BOSS
+                if winter else boss['name'])
+        text = f"👹 <b>{html.escape(name)}</b> · командный рейд\n"
         if row["status"] == "lobby":
             text += f"Участники: {len(names)}/3\n" + "\n".join(
                 "• " + n for n in names.values()
             )
+            if winter:
+                prize = ('64 дольки и королевская косточка. Для допуска нужна победа над обычным боссом.'
+                         if winter['kind']=='hard_boss' else '32 дольки и особо крупная косточка.')
+                return (text + '\n🍊 Мандариновое нашествие. За победу — ' + prize
+                        + '\n\nСоздатель может начать бой с 1–3 участниками. На сбор — 10 минут.')
             return (
                 text
                 + (
@@ -165,7 +177,7 @@ class RaidPublisher:
             return text + "Сбор рейда отменён или время сбора истекло."
         data = json.loads(row["data_json"])
         if row["status"] == "active":
-            text += f"Раунд {data['round']} · фаза {data['phase']}/{data.get('phase_count',2)} · босс Lv.{data['boss']['level']}\nHP босса: {data['boss']['hp']}/{data['boss']['stats']['max_hp']}\n"
+            text += f"Раунд {data['round']} · фаза {data['phase']}/{3 if winter else data.get('phase_count',2)} · босс Lv.{data['boss']['level']}\nHP босса: {data['boss']['hp']}/{data['boss']['stats']['max_hp']}\n"
             text += html.escape(data["intent"]["text"]) + "\n"
             if len(data["intent"]["targets"]) == 1:
                 text += "Цель: " + names[data["intent"]["targets"][0]] + "\n"
@@ -179,7 +191,13 @@ class RaidPublisher:
             )
             text += f"\n{mark} {names[key]} · {player['fighter']['hp']} HP"
             reward = data["rewards"].get(key)
-            if reward:
+            if reward and winter:
+                text += f" · +{reward['slices']} долек"
+                if reward['royal_stones']:
+                    text += ' · королевская косточка'
+                if reward['stones']:
+                    text += ' · особо крупная косточка'
+            elif reward:
                 text += f" · +{reward['francs']} ₣ · +{reward['xp']} XP"
                 if reward.get("full_reward") is False:
                     text += " · повторная награда 20%"
@@ -190,6 +208,30 @@ class RaidPublisher:
         if row["status"] == "active":
             text += "\n\nВсе выбирают одновременно. На выбор — 2 минуты. Зрители тоже могут открыть рейд."
         return text
+
+    async def publish_winter_invite(self, token, actor):
+        async with self.lock:
+            row = await self.db.arena_raid_get(token)
+            if row['boss_id'] != WINTER_RAID_ID or row['chat_id'] >= 0:
+                raise ValueError('Приглашение доступно только для сезонного рейда в группе.')
+            if row['creator_id'] != actor:
+                raise ValueError('Опубликовать приглашение может только создатель рейда.')
+            if row['status'] != 'lobby' or row['deadline'] <= int(time.time()):
+                raise ValueError('Сбор рейда уже закрыт.')
+            if row['message_id'] is not None:
+                return row
+            try:
+                sent = await self.bot.send_message(
+                    chat_id=row['chat_id'], text=await self.body(row),
+                    parse_mode='HTML', reply_markup=self.keyboard(row),
+                )
+            except TelegramAPIError as error:
+                raise ValueError('Не удалось отправить приглашение в чат. Проверь, что бот может там писать, и попробуй ещё раз.') from error
+            await self.db.arena_raid_set_message(token, sent.message_id)
+            latest = await self.db.arena_raid_get(token)
+            if self.signature(latest) != self.signature(row):
+                self.defer(token)
+            return latest
 
     async def changed(self, token):
         async with self.lock:

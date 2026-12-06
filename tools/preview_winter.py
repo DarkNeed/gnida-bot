@@ -334,9 +334,9 @@ async def application():
             async with db._lock:
                 with db.connection:
                     data=json.loads(row['data_json']);sample=data['enemies']['e1']
-                    data['winter']=dict(actor=actor,ally=actor+1,boss=boss,hard=hard,kind=kind,practice=bool(practice),foes=len(pattern),
+                    data['winter']=dict(actor=actor,ally=actor+1,boss=boss,hard=hard,kind=kind,practice=bool(practice),foes=len(pattern),hunt_patterns=not boss,
                                         options=dict(defense=defense,party=party,fast=options.get('fast') is True))
-                    data['enemies']={f'e{i+1}':winter.enemy(sample,k,f'e{i+1}',party,hard=hard) for i,k in enumerate(pattern)}
+                    data['enemies']={f'e{i+1}':winter.enemy(sample,k,f'e{i+1}',party,hard=hard,hunt=not boss) for i,k in enumerate(pattern)}
                     data['boss']=data['enemies']['e1']
                     data.update(rp_mode=False,phase=1)
                     skills=catalog(db)
@@ -364,8 +364,7 @@ async def application():
                         # All frontliners' first native casts end together at
                         # 1.95 while keeping later attack tempos independent.
                         for unit in data['enemies'].values():
-                            first_kind=unit['winter_unit']
-                            base=winter.SKILLS['winter_'+first_kind].cast_base
+                            base=winter.SKILLS[unit['loadout'][0]].cast_base
                             speed=max(0,round((base/1.95-1)/.035,5))
                             unit['winter_open_speed']=unit['stats']['speed']
                             unit['stats']['speed']=speed

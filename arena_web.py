@@ -521,7 +521,7 @@ async def _menu_view(db, chat: int, actor: int) -> dict:
 def create_arena_app(
     db, bot, token: str, changed=None, raid_changed=None, *, pets_payments_enabled=False,
     rp_publisher=None, guild_publisher=None, report_error=None, record_asset=None,
-    defer_raid_changed=None, arena_username=None,
+    defer_raid_changed=None,
 ) -> web.Application:
     from arena_guild_avatars import GuildAvatarCache
     from arena_identity import arena_identity, avatar_chat
@@ -796,9 +796,9 @@ def create_arena_app(
 
     async def app_raid_view(row, actor):
         view=await raid_view(db,row,actor)
-        if view['winter_event'] and view['status']=='lobby' and arena_username:
-            from arena_links import arena_link
-            view['invite_url']=arena_link(arena_username,'r_'+row['token'])
+        if view['winter_event'] and view['status']=='lobby' and row['chat_id']<0:
+            view['invite_published']=bool(row['message_id'])
+            view['can_publish_invite']=bool(rp_publisher and actor==row['creator_id'] and not row['message_id'])
         return view
 
     async def post_raid(request):
@@ -811,6 +811,12 @@ def create_arena_app(
         if not isinstance(body, dict) or not isinstance(body.get("action"), str):
             raise ValueError("Некорректный запрос.")
         action = body["action"]
+        if action == 'publish_invite':
+            if not rp_publisher:
+                raise ValueError('Публикация приглашений недоступна.')
+            await db.arena_require_enabled(row['chat_id'])
+            row = await rp_publisher.publish_winter_invite(row['token'],actor)
+            return web.json_response(await app_raid_view(row,actor))
         if action == 'intercept':
             row = await db.arena_raid_intercept(row['token'], actor, int_field(body, 'round'), body.get('source'))
         elif action in {"skill","qte"}:

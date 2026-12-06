@@ -153,11 +153,11 @@ def start_combat(db, row, members, sources, classes, skills, info):
     slots = len(members)
     data.update(rp_mode=False, unified_version=3, phase=1, winter=dict(
         season=info['season'], actor=row['creator_id'], kind=info['kind'], boss=boss,
-        hard=hard, foes=len(variants),
+        hard=hard, foes=len(variants), hunt_patterns=not boss,
     ))
     sample = data['enemies']['e1']
     data['enemies'] = {
-        f'e{i}':winter.enemy(sample,key,f'e{i}',slots>1,hard=hard) for i,key in enumerate(variants,1)
+        f'e{i}':winter.enemy(sample,key,f'e{i}',slots>1,hard=hard,hunt=not boss) for i,key in enumerate(variants,1)
     }
     data['boss'] = data['enemies']['e1']
     data['qte_modes'] = {}
@@ -182,7 +182,7 @@ def start_combat(db, row, members, sources, classes, skills, info):
         speed = {}
         for key,unit in data['enemies'].items():
             speed[key] = unit['stats']['speed']
-            skill = winter.SKILLS['winter_'+unit['winter_unit']]
+            skill = winter.SKILLS[unit['loadout'][0]]
             unit['stats']['speed'] = (skill.cast_base/1.95-1)/.035
     winter.intents(data)
     initialize(data,catalog(db))
