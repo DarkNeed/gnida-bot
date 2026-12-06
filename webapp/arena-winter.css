@@ -1,0 +1,23 @@
+.arena-winter-snow{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+.arena-winter-snow .winter-flake{position:absolute;left:var(--left);top:-18px;width:var(--size);height:var(--size);background:var(--flake) center/contain no-repeat;opacity:var(--alpha);animation:arena-winter-fall var(--time) var(--delay) linear infinite}
+.arena-winter-snow [data-variant="1"]{--flake:url('/static/assets/winter-v2/flake-1.webp')}
+.arena-winter-snow [data-variant="2"]{--flake:url('/static/assets/winter-v2/flake-2.webp')}
+.arena-winter-snow [data-variant="3"]{--flake:url('/static/assets/winter-v2/flake-3.webp')}
+.arena-winter-snow [data-variant="4"]{--flake:url('/static/assets/winter-v2/flake-4.webp')}
+.arena-winter-snow [data-variant="5"]{--flake:url('/static/assets/winter-v2/flake-5.webp')}
+.arena-winter-snow [data-variant="6"]{--flake:url('/static/assets/winter-v2/flake-6.webp')}
+@keyframes arena-winter-fall{from{transform:translate(0,-2dvh) rotate(0deg)}to{transform:translate(var(--drift),calc(100dvh + 40px)) rotate(130deg)}}
+html[data-winter-theme="1"] #app{position:relative}
+.winter-quiet .arena-winter-snow{display:none}
+html[data-winter-theme="1"]:not(.winter-quiet) :is(.arena-lobby,.raid-screen,.battle)>.top{
+  position:relative;padding-top:calc(var(--safe) + 35px)
+}
+html[data-winter-theme="1"]:not(.winter-quiet) :is(.arena-lobby,.raid-screen,.battle)>.top::before{
+  content:"";position:absolute;top:var(--safe);inset-inline:20px;height:30px;pointer-events:none;
+  background:url('/static/assets/winter-v2/garland.webp') top center/90px 32px repeat-x
+}
+@media(max-width:650px){.arena-winter-snow .winter-flake:nth-child(n+17){display:none}}
+@media(prefers-reduced-motion:reduce){
+  .arena-winter-snow .winter-flake{display:block;animation:none;top:var(--rest)}
+  .arena-winter-snow .winter-flake:nth-child(n+13){display:none}
+}

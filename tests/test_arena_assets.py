@@ -1,15 +1,27 @@
 import re
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
-from arena_assets import render_arena_index
+from arena_assets import arena_winter_flags, render_arena_index
 from arena_web import create_arena_app
 
 
 class ArenaAssetRevisionTests(unittest.TestCase):
+    def test_season_and_host_overrides(self):
+        for day in (date(2026, 12, 1), date(2027, 1, 14)):
+            self.assertEqual(arena_winter_flags(day=day), (True, True))
+        for day in (date(2026, 11, 30), date(2027, 1, 15)):
+            self.assertEqual(arena_winter_flags(day=day), (False, False))
+        self.assertEqual(arena_winter_flags(day=date(2026, 6, 1), theme_override="1"), (True, True))
+        self.assertEqual(arena_winter_flags(day=date(2026, 12, 1), theme_override="0"), (False, False))
+        self.assertEqual(arena_winter_flags(day=date(2026, 12, 1), hats_override="0"), (True, False))
+        self.assertEqual(arena_winter_flags(day=date(2026, 6, 1), hats_override="1"), (False, True))
+
     def test_css_and_client_version_changes_with_either_file(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -44,10 +56,18 @@ class ArenaAssetHTTPTests(unittest.IsolatedAsyncioTestCase):
         )
         await client.start_server()
         try:
-            response = await client.get("/")
+            with patch.dict("os.environ", {"ARENA_WINTER_THEME": "0", "ARENA_WINTER_BOSS_HATS": "0"}):
+                plain = await (await client.get("/")).text()
+            self.assertNotIn("arena-winter", plain)
+            self.assertNotIn("data-winter-", plain)
+            with patch.dict("os.environ", {"ARENA_WINTER_THEME": "1", "ARENA_WINTER_BOSS_HATS": "1"}):
+                response = await client.get("/")
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers["Cache-Control"], "no-store")
             body = await response.text()
+            self.assertIn('data-winter-theme="1" data-winter-boss-hats="1"', body)
+            self.assertIn('/static/arena-winter.css?v=', body)
+            self.assertIn('/static/arena-winter.js?v=', body)
             for path in re.findall(r'(?:href|src)="(/static/[^\"]+)"', body):
                 self.assertIn("?v=", path)
                 asset = await client.get(path)

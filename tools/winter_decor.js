@@ -6,8 +6,6 @@
   if(settings.frame)doc.dataset.winterFrame=settings.frame;
   let enabled=true;
   try{enabled=localStorage.getItem('gnida.winter.motion')!=='off';}catch{}
-  const snow=document.createElement('div');snow.className='winter-snow';snow.setAttribute('aria-hidden','true');document.body.prepend(snow);
-  window.paintWinterSnow?.(snow);
   const nav=document.createElement('nav');nav.className='winter-return';nav.innerHTML='<a href="/winter-review">❄ Ёлочная площадь</a><button type="button" aria-label="Переключить снег и гирлянды">Снег</button>';
   document.body.prepend(nav);
   const show=()=>{doc.classList.toggle('winter-quiet',!enabled);nav.querySelector('button').setAttribute('aria-pressed',String(enabled));};

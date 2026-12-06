@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl
 from aiohttp import web
 from aiogram.exceptions import TelegramAPIError
-from arena_assets import render_arena_index
+from arena_assets import arena_winter_flags, render_arena_index
 from arena_qte import add_qte_lab_routes
 from arena_engine import (
     level_progress,
@@ -601,8 +601,12 @@ def create_arena_app(
     image_slots = asyncio.Semaphore(2)
 
     async def index(request):
+        theme, boss_hats = arena_winter_flags(
+            theme_override=os.environ.get('ARENA_WINTER_THEME'),
+            hats_override=os.environ.get('ARENA_WINTER_BOSS_HATS'),
+        )
         return web.Response(
-            text=render_arena_index(ROOT, winter_boss_hats=os.environ.get('ARENA_WINTER_BOSS_HATS') == '1'),
+            text=render_arena_index(ROOT, winter_theme=theme, winter_boss_hats=boss_hats),
             content_type="text/html",
             headers={"Cache-Control": "no-store"},
         )

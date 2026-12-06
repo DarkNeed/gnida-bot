@@ -324,8 +324,8 @@ async def application():
                     start='b_'+duel['token']
         # Demo CSS, input hooks and Santa hats are loaded only on these pages.
         css='<link rel="stylesheet" href="/winter/winter.css">'
-        script='<script src="/winter/patterns.js"></script><script src="/winter/winter_snow.js"></script>'
-        page=render_arena_index(ROOT,winter_boss_hats=True).replace('<script src="https://telegram.org/js/telegram-web-app.js"></script>',boot(actor,fake_token,start)+script)
+        script='<script src="/winter/patterns.js"></script>'
+        page=render_arena_index(ROOT,winter_boss_hats=True,winter_theme=True).replace('<script src="https://telegram.org/js/telegram-web-app.js"></script>',boot(actor,fake_token,start)+script)
         wardrobe=' data-wardrobe="1"' if request.query.get('view') in ('wardrobe','hat') else ''
         selected=await db.arena_cosmetics(actor)
         frame=dict((c['slot'],c['id']) for c in selected if c['equipped']).get('frame')
@@ -533,7 +533,7 @@ async def application():
 
     async def asset(request):
         name=request.match_info['name']
-        if name not in ('winter.css','winter.js','winter_decor.js','winter_snow.js'):raise web.HTTPNotFound()
+        if name not in ('winter.css','winter.js','winter_decor.js'):raise web.HTTPNotFound()
         return web.FileResponse(TOOLS/name,headers={'Cache-Control':'no-cache'})
 
     app.router.add_get('/winter-review',home)

@@ -1163,7 +1163,13 @@ function menuScreen(data){
   else if(page==="raids"){
     body+='<div class="note">Выбери босса и создай тихий рейд — сообщение в группу не отправляется. В рейд отправляется твой общий персонаж. Можно сразу начать соло. На сбор — 10 минут.</div>';
     body+='<div class="note">Лей Хенг и Фуфелшмерц подстраиваются под отряд: уровень равен большему из среднего уровня (вверх) +2 и уровня самого сильного бойца +1. У Кита фиксированный 25 уровень, без подстройки. Шанс трактата — 70%; после четырёх неудачных подходящих побед пятая гарантирована. Часовой кулдаун наград запускается только при выпадении трактата. Не выпал — следующая победа снова даёт полную награду и попытку дропа. Во время кулдауна: 20% франков и XP, без трактатов и ресурсов питомцев. Таймер отдельный для каждого босса, общий для всех чатов и бойцов; повторы его не продлевают.</div>';
-    body+=(data.raid_bosses||[]).map(b=>b.id==='nazarick'?'<div class="card"><span class="eyebrow">СОХРАНЯЕМОЕ ПОДЗЕМЕЛЬЕ · 10 ЭТАЖЕЙ</span><h2>Великая гробница Назарик</h2><p>От гробниц до тронного зала. У стражей две фазы, у Аинза — шесть. Отряд до трёх игроков. Пройденные комнаты сохраняются; между ними отряд восстанавливается.</p><p class="muted">За завершение: трактат и эксклюзивное снаряжение на выбор, гарантированный билет смены класса. Обычный случайный дроп рейда здесь не применяется.</p>'+button('Открыть подземелье','raidcreate:nazarick','primary')+'</div>':'<div class="card"><div class="profile">'+(b.sprite?'<img class="portrait" src="'+esc(b.sprite)+'" alt="">':'')+'<div><h2>'+esc(b.name)+'</h2>'+(b.id==='whaler'?'<p class="muted">С 20 уровня · 600 / 900 / 1200 HP на 1 / 2 / 3 бойцов. Без брони. Восстановление энергии может вызвать Кару.</p>':b.fixed_level?'<p class="muted">'+esc(b.difficulty)+' · фиксированный Lv.'+esc(b.fixed_level)+' · без подстройки. Рекомендуется тройка подготовленных бойцов 20 уровня.</p>':'')+'<p class="muted">'+esc(raidRewardStatus(b))+'</p></div></div>'+button((data.personal?.level||0)<(b.min_level||1)?'Нужен '+b.min_level+' уровень':'Создать тихий рейд','raidcreate:'+b.id,'primary',(data.personal?.level||0)<(b.min_level||1))+'</div>').join('');
+    body+=(data.raid_bosses||[]).map(b=>{
+      const portrait=b.sprite?'<div class="arena-raid-portrait">'+fighterImage({class_avatar_url:b.sprite,class_name:''},'arena-raid-art','',true)+'</div>':'';
+      const card='<div class="card arena-raid-card"><div class="profile">'+portrait+'<div>';
+      if(b.id==='nazarick')return card+'<span class="eyebrow">СОХРАНЯЕМОЕ ПОДЗЕМЕЛЬЕ · 10 ЭТАЖЕЙ</span><h2>Великая гробница Назарик</h2><p>От гробниц до тронного зала. У стражей две фазы, у Аинза — шесть. Отряд до трёх игроков. Пройденные комнаты сохраняются; между ними отряд восстанавливается.</p><p class="muted">За завершение: трактат и эксклюзивное снаряжение на выбор, гарантированный билет смены класса. Обычный случайный дроп рейда здесь не применяется.</p></div></div>'+button('Открыть подземелье','raidcreate:nazarick','primary')+'</div>';
+      const locked=(data.personal?.level||0)<(b.min_level||1);
+      return card+'<h2>'+esc(b.name)+'</h2>'+(b.id==='whaler'?'<p class="muted">С 20 уровня · 600 / 900 / 1200 HP на 1 / 2 / 3 бойцов. Без брони. Восстановление энергии может вызвать Кару.</p>':b.fixed_level?'<p class="muted">'+esc(b.difficulty)+' · фиксированный Lv.'+esc(b.fixed_level)+' · без подстройки. Рекомендуется тройка подготовленных бойцов 20 уровня.</p>':'')+'<p class="muted">'+esc(raidRewardStatus(b))+'</p></div></div>'+button(locked?'Нужен '+b.min_level+' уровень':'Создать тихий рейд','raidcreate:'+b.id,'primary',locked)+'</div>';
+    }).join('');
   }else if(page==='sellConfirm'){
     const pending=sellPending,item=(data.inventory||[]).find(i=>i.id===pending?.item);
     if(!item){sellPending=null;page='inventory';menuScreen(data);return;}
@@ -1454,7 +1460,7 @@ app.addEventListener("click",async event=>{
   if(cmd==='mirrorchoice'){const [action,value]=arg.split(':');await mirrorAction(action,value);return;}
   if(cmd==='mirroraction'){await mirrorAction(arg);return;}
   if(cmd==='mirrorabandon'||cmd==='mirrorback'){mirrorAbandonConfirm=cmd==='mirrorabandon';mirrorScreen(mirrorRun);return;}
-  if(cmd==="waste"){await menuAction("wasteland",{fighter:Number(arg),personal:page==="personal"});return;}
+  if(cmd==="waste"){await menuAction("wasteland",{fighter:Number(arg),personal:true});return;}
   if(cmd==="next"){await menuAction("wasteland",{fighter:current.a_fighter,previous:token});return;}
   if(cmd==="buy"){await menuAction('buy_item',{offer:Number(arg)});return;}
   if(cmd==="useitem"){

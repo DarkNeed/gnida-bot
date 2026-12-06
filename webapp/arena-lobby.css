@@ -7,6 +7,10 @@
 .arena-profile-actions .arena-primary-action{grid-column:1/-1;min-height:50px;font-size:16px}
 .arena-primary-action .arena-ui-icon{width:21px;height:21px;flex-basis:21px}
 .arena-lobby .arena-battle-tabs{margin:0}
+.arena-raid-card .profile>div:last-child{min-width:0;overflow-wrap:anywhere}
+.arena-raid-card .arena-raid-portrait{width:96px;height:141px;flex:0 0 96px;padding-top:16px}
+.arena-raid-card .arena-raid-portrait>.arena-raid-art{display:block;width:100%;height:100%;object-fit:contain}
+.arena-raid-card>.profile+button{margin-top:8px}
 .arena-account{display:flex;align-items:center;gap:9px;min-width:0;margin-top:8px}
 .arena-account-text,.arena-profile-text{min-width:0}
 .arena-account strong,.arena-account small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
@@ -54,6 +58,8 @@
 .arena-cosmetic-item img,.arena-cosmetic-item>span{width:36px;height:36px;display:grid;place-items:center;object-fit:contain;color:#f6c885}
 .arena-cosmetic-item small{display:block;color:#adbecb;font-size:11px}
 @media(max-width:580px){
+  .arena-raid-card .profile{gap:10px}
+  .arena-raid-card .arena-raid-portrait{width:74px;height:118px;flex-basis:74px}
   .arena-lobby-links{grid-template-columns:repeat(2,minmax(0,1fr))}
   .arena-lobby-tabs button{flex-direction:column;gap:4px;font-size:11px}
   .arena-lobby-tabs .arena-ui-icon{width:15px;height:15px;flex-basis:15px}

@@ -15,6 +15,7 @@ const output='output/winter-v2';
    page.on('response',r=>{if(r.url().includes(assets)&&r.status()>=400)errors.push(r.status()+' '+r.url());});
    await page.goto(base+'/winter-review#hunt');
    await page.getByRole('heading',{name:'Ёлочная площадь'}).waitFor();
+   assert.equal(await page.locator('.winter-snow .winter-flake').count(),24);
    await page.waitForFunction(()=>Array.from(document.images).every(i=>i.complete&&i.naturalWidth));
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await page.screenshot({path:output+'/square-'+width+'.png',fullPage:true,animations:'disabled'});
@@ -33,7 +34,7 @@ const output='output/winter-v2';
    assert(await page.locator('.raid-sprite[src*="boss-3.svg"]').evaluate((el)=>getComputedStyle(el).content.includes('winter-v2/boss-3.webp')));
    assert(await page.locator('.raid-field').evaluate((el)=>getComputedStyle(el).backgroundImage.includes('winter-v2/plaza-clear.webp')));
    assert((await page.locator('.enemy-0 .raid-art').boundingBox()).height>=(width===1280?220:140));
-   assert.equal(await page.locator('.winter-flake').count(),24);
+   assert.equal(await page.locator('.arena-winter-snow .winter-flake').count(),24);
    if(width===1280){
     const anchors=await page.locator('.raid-field').evaluate(el=>{
      const center=node=>{const r=node.getBoundingClientRect();return r.x+r.width/2;};

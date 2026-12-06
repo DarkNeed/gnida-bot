@@ -1,11 +1,24 @@
 """Keep the Mini App stylesheet and client on the same content revision."""
 
 import hashlib
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
 
-def render_arena_index(root: Path, *, winter_boss_hats: bool = False) -> str:
+def arena_winter_flags(
+    *, theme_override: str | None = None, hats_override: str | None = None, day: date | None = None,
+) -> tuple[bool, bool]:
+    day = day or datetime.now(timezone(timedelta(hours=3))).date()
+    seasonal = day.month == 12 or (day.month == 1 and day.day <= 14)
+    theme = theme_override == "1" if theme_override in {"0", "1"} else seasonal
+    hats = hats_override == "1" if hats_override in {"0", "1"} else theme
+    return theme, hats
+
+
+def render_arena_index(
+    root: Path, *, winter_boss_hats: bool = False, winter_theme: bool = False,
+) -> str:
     root = root.resolve()
     # Stat rather than read megabytes of JS/CSS on every app opening. Include
     # index.html and absent optional files so local edits/deployments invalidate
@@ -20,13 +33,23 @@ def render_arena_index(root: Path, *, winter_boss_hats: bool = False) -> str:
             signature.append(None)
         else:
             signature.append((info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino))
-    html = _render_arena_index(root, tuple(signature))
-    return html.replace('<html lang="ru">', '<html lang="ru" data-winter-boss-hats="1">', 1) if winter_boss_hats else html
+    html, version = _render_arena_index(root, tuple(signature))
+    flags = (' data-winter-theme="1"' if winter_theme else '') + (
+        ' data-winter-boss-hats="1"' if winter_boss_hats else ''
+    )
+    seasonal = (
+        f'<link rel="stylesheet" href="/static/arena-winter.css?v={version}">'
+        f'<script defer src="/static/arena-winter.js?v={version}"></script>'
+        if winter_theme else ''
+    )
+    return html.replace('<html lang="ru">', f'<html lang="ru"{flags}>', 1).replace(
+        '<!--arena-winter-assets-->', seasonal, 1,
+    )
 
 
 REQUIRED_ASSETS = ("style.css", "battle-client", "arena-audio")
 OPTIONAL_ASSETS = (
-    "arena-lobby.css", "arena-hats.js",
+    "arena-lobby.css", "arena-hats.js", "arena-winter.css", "arena-winter.js",
     "mirror-dungeon.css", "mirror-dungeon.js",
     "holdings.css", "holdings-client", "npc-workers.js", "npc-workers.css",
     "qte-live", "qte-combined.js", "raid-intents.js", "raid-timeline.js",
@@ -42,7 +65,7 @@ OPTIONAL_ASSETS = (
 
 
 @lru_cache(maxsize=8)
-def _render_arena_index(root: Path, signature: tuple) -> str:
+def _render_arena_index(root: Path, signature: tuple) -> tuple[str, str]:
     revision = hashlib.sha256()
     for name in REQUIRED_ASSETS:
         revision.update((root / name).read_bytes())
@@ -111,4 +134,4 @@ def _render_arena_index(root: Path, signature: tuple) -> str:
         .replace(
             'href="/static/qte-input.css"', f'href="/static/qte-input.css?v={version}"'
         )
-    )
+    ), version
