@@ -18,6 +18,7 @@ from arena_casino import public_state as casino_public_state
 from arena_action_queue import cast_time
 from arena_identity import arena_identity
 from arena_cosmetics import public_hat_art
+from arena_winter_store import RAID_ID as WINTER_RAID_ID
 
 
 async def raid_view(db, row, actor):
@@ -26,6 +27,8 @@ async def raid_view(db, row, actor):
         from arena_rp import rp_skills
         skills = rp_skills(skills)
     data = json.loads(row["data_json"]) if row["data_json"] else None
+    config = json.loads(row['encounter_json']) if row.get('encounter_json') else None
+    seasonal = config.get('winter') if config and row.get('boss_id')==WINTER_RAID_ID else None
     boss_info = BOSSES.get(row.get("boss_id", "iron"), BOSSES["iron"])
     nazarick = bool(data and row.get('boss_id') == 'nazarick')
     users = {}
@@ -101,6 +104,12 @@ async def raid_view(db, row, actor):
         if side.get('rp_sandbox'):
             from arena_rp import appearance
             side.update(appearance(side))
+        if seasonal and side.get('winter_unit'):
+            unit=side['winter_unit']
+            variant=unit if unit!='boss' or side['winter_phase']==1 else 'boss-'+str(side['winter_phase'])
+            art='/static/assets/winter-v2/'+variant+'.webp'
+            side.update(class_avatar_url=art,sprite_url=art,sprite_flip=False,rp_flip=False,
+                        class_name=side['winter_role'],class_rarity='legendary' if unit=='boss' else 'uncommon')
         if side.get('guild_sprite'):
             from arena_guild_rules import MONSTERS
             side.update(class_avatar_url=side['guild_sprite'],sprite_url=side['guild_sprite'],pixel_art=False,
@@ -262,7 +271,6 @@ async def raid_view(db, row, actor):
                 if template['kind'] == 'character':
                     choices.append(dict(fighter_id=actor, personal=True, rp_template=template['id'],
                                         name='🎭 ' + template['definition']['name'] + ' · Lv.' + str(template['definition']['level'])))
-    config = json.loads(row['encounter_json']) if row.get('encounter_json') else None
     master = await db.get_user(row['chat_id'], row['creator_id']) if config else None
     guild_biome=''
     guild_boss_encounter=False
@@ -276,6 +284,7 @@ async def raid_view(db, row, actor):
             # Legacy encounter enemies use is_boss for combat rules, not visual
             # identity. Distinguish a final boss room from an ordinary hunt.
             guild_boss_encounter=bool(data.get('guild_boss_room',node and node['kind']=='boss' and guild_data['contract']['kind']!='hunt'))
+    from arena_winter_combat import BOSS as WINTER_BOSS
     return dict(
         token=row["token"],
         chat_id=row["chat_id"],
@@ -283,16 +292,18 @@ async def raid_view(db, row, actor):
         kind='encounter' if config else 'raid',
         rp_menu=bool(config and config.get('rp')),
         master_name=master['display_name'] if master else str(row['creator_id']),
-        is_master=bool(config and not config.get('guild') and not config.get('kingdom') and not config.get('protection') and not config.get('nazarick_dungeon') and actor == row['creator_id']),
+        is_master=bool(config and not seasonal and not config.get('guild') and not config.get('kingdom') and not config.get('protection') and not config.get('nazarick_dungeon') and actor == row['creator_id']),
+        winter_event=bool(seasonal),
+        winter_hard=bool(seasonal and seasonal['kind']=='hard_boss'),
         nazarick_run_id=data.get('nazarick_run_id') if data else None,
         enterprise_defense=bool(config and config.get('protection')),
         kingdom_id=data.get('kingdom_id') if data else None,
         guild_run_id=data.get('guild_run_id') if data else None,
         guild_biome=guild_biome,
         guild_scenery=guild_scenery,
-        guild_boss_encounter=guild_boss_encounter,
-        encounter_roster=([dict(id=mob, name=MOBS[mob]['name']) if isinstance(mob, str) else dict(id=mob['id'], name=mob['name']) for mob in config['roster']] if config else []),
-        rewards_enabled=not bool(config),
+        guild_boss_encounter=guild_boss_encounter or bool(seasonal and seasonal['kind'] in ('boss','hard_boss')),
+        encounter_roster=([dict(id=mob, name=MOBS[mob]['name']) if isinstance(mob, str) else dict(id=mob['id'], name=mob['name']) for mob in config.get('roster',())] if config else []),
+        rewards_enabled=bool(seasonal) or not bool(config),
         actor_id=actor,
         qte=await db.arena_qte_view('raid',row['token'],actor),
         qte_watch=await db.arena_qte_watchables('raid',row['token'],actor),
@@ -300,7 +311,7 @@ async def raid_view(db, row, actor):
         revision=row["revision"],
         deadline=row["deadline"],
         server_time=int(time.time()),
-        boss_name=data['nazarick_view']['title'] if data and data.get('nazarick_run_id') else data['boss']['name'] if nazarick else boss_info["name"],
+        boss_name=(WINTER_BOSS if seasonal['kind'] in ('boss','hard_boss') else 'Охота на мандарины') if seasonal else data['nazarick_view']['title'] if data and data.get('nazarick_run_id') else data['boss']['name'] if nazarick else boss_info["name"],
         boss_id=row.get("boss_id", "iron"),
         silent=bool(row.get("silent", False)),
         recommended_level=boss_info.get("recommended_level", 1),

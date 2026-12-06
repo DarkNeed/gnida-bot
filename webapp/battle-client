@@ -26,6 +26,7 @@ function rouletteAvailabilityKey(view){
   return fighters.filter(f=>f?.skill_details?.some(s=>s.skill_id==='casino_all_in')).map(f=>String(f.controller_id)+':'+Number(f.skill_details.some(s=>s.skill_id==='casino_all_in'&&s.unavailable_reason?.startsWith('Новый стол')))).sort().join('|');
 }
 function combatSettingsBody(enabled){
+  if(raidCurrent?.winter_event)return '<h2>Боевые мини-игры</h2><p class="muted">В Мандариновом нашествии мини-игры включены. Ниже можно выбрать режим защиты на следующий бой.</p>';
   return '<h2>Боевые мини-игры</h2><div class="minigames-toggle"><b>'+(enabled?'Включены':'Выключены · обычные броски')+'</b><button data-combat-enabled="'+!enabled+'" class="'+(enabled?'enabled':'primary')+'">'+(enabled?'Выключить':'Включить')+'</button></div><p class="muted">Настройка общая для всех твоих персонажей и чатов. По умолчанию включена. Изменение действует со следующего боя.</p><p>Включены: попадание через QTE, защита — выбранное для персонажа блокирование или уклонение. Характеристики меняют сложность. Успешная защита соперника имеет приоритет над успешным попаданием.</p><p>Выключены: выбираешь навык, а попадание и уклонение рассчитываются обычными бросками. В PvP соперник сохраняет свой режим; при выключенных мини-играх твоё уклонение остаётся случайным.</p><p class="muted">Лечение, поддержка и зелья — без QTE. Кровотечение, горение и ответные реакции не отменяются прохождением отдельной атаки. Закрытие или сворачивание мини-игры засчитывает неуспех; бой не ждёт бесконечно.</p>';
 }
 function closeCombatSettings(){document.getElementById('combat-settings')?.close();}
@@ -117,6 +118,7 @@ const sprite=c=>{
   const data=c&&typeof c==="object"?c:{},id=typeof c==="object"?c?.sprite:c;
   const form=cultFormSprite(data);if(form)return form;
   if(/^\/sprites\/[0-9a-f]{64}\.png$/.test(data.sprite_url||""))return data.sprite_url;
+  if(/^\/static\/assets\/winter-v2\/(?:boss(?:-[23])?|dash|seeds|rot|puddle)\.webp$/.test(data.sprite_url||''))return data.sprite_url;
   if(/^\/rp\/images\/[0-9a-f]{64}\.png$/.test(data.sprite_url||''))return data.sprite_url;
   if(/^\/rp\/images\/[0-9a-f]{64}\.png$/.test(data.class_avatar_url||''))return data.class_avatar_url;
   if(/^\/static\/assets\/nazarick(?:-dungeon-v2)?\/[a-z0-9_-]+\.png$/.test(data.class_avatar_url||''))return data.class_avatar_url;
@@ -1148,7 +1150,7 @@ function menuScreen(data){
   if(page!=="appearance"||spriteDraft&&spriteDraft.slot!==characterSlot())clearSpriteDraft();
   let body=arenaLobbyNavigation(data);
   if(['battles','raids','rankings'].includes(page))body+='<div class="tabs arena-battle-tabs">'+[['battles','Походы','mountain'],['raids','Рейды','crown'],['rankings','Рейтинг','trophy']].map(([key,label,icon])=>arenaButton(label,'tab:'+key,icon,page===key?'selected':'')).join('')+'</div>';
-  if(data.winter_event===true&&['personal','battles'].includes(page))body+='<a class="arena-season-banner" href="/winter-review"><span>СЕЗОННОЕ СОБЫТИЕ<b>Мандариновое нашествие</b></span><span aria-hidden="true">→</span></a>';
+  if(data.winter_event===true&&['personal','battles'].includes(page))body+='<a class="arena-season-banner" href="'+esc(data.winter_url?winterUrl(chat):'/winter-review')+'"><span>СЕЗОННОЕ СОБЫТИЕ<b>Мандариновое нашествие</b></span><span aria-hidden="true">→</span></a>';
   if(page==='forge'||page==='forgeConfirm')body+=forgeBody(data);
   else if(page==='wardrobe')body+=arenaWardrobe(data);
   else if(page==='battles'){
@@ -1249,7 +1251,7 @@ function menuScreen(data){
   if(data.raids?.length){
     const active=data.raids.filter(r=>r.status==='active'||r.status==='lobby');
     const finished=data.raids.filter(r=>!active.includes(r));
-    const label=r=>r.protection_event?'Защита предприятий · ':r.boss_id==='encounter'?'Встреча · ':'';
+    const label=r=>r.boss_id==='winter_mandarin'?'Мандариновое нашествие · ':r.protection_event?'Защита предприятий · ':r.boss_id==='encounter'?'Встреча · ':'';
     if(active.length)body+='<div class="card"><h3>Активные рейды и встречи</h3><div class="stack">'+active.map(r=>
       raidButton(label(r)+(r.status==='active'?'Продолжить':'Сбор отряда')+' · раунд '+r.round,'open:'+r.token)+
       (!(r.boss_id==='encounter'&&r.creator_id===data.actor_id)?button('Выйти из рейда','leaveraid:'+r.token,'small danger'):'')).join('')+'</div></div>';
@@ -1625,7 +1627,7 @@ async function boot(){
     else if(start.startsWith("r_")){raidScreen(await api('/api/raid/'+start.slice(2)));}
     else if(/^m_[a-zA-Z0-9_-]{16,32}$/.test(start)){mirrorScreen(await api('/api/mirror/'+start.slice(2)));}
     else if(start.startsWith("b_")){token=start.slice(2);const data=await api("/api/battle/"+token);lastSeq=data.state?.log.at(-1)?.seq||0;battleScreen(data);}
-    else if(/^(menu|shop)_-?\d+$/.test(start)){chat=Number(start.slice(5));if(start.startsWith('shop_'))page='merchant';await openMenu();}
+    else if(/^(menu|shop)_-?\d+$/.test(start)){chat=Number(start.slice(5));if(start.startsWith('shop_'))page='merchant';else if(new URLSearchParams(location.search).get('arenaTab')==='wardrobe')page='wardrobe';await openMenu();}
     else app.innerHTML='<div class="loading"><h2>Открой арену из бота</h2><p class="muted">Кнопка «Арена» в /menu или «Открыть бой» под вызовом в чате.</p></div>';
   }catch(error){app.innerHTML='<div class="loading"><h2>Не удалось открыть арену</h2><p>'+esc(error.message)+'</p></div>';}
 }
@@ -1639,6 +1641,21 @@ function raidRewardStatus(status){
   return 'Повторная награда 20%'+(remaining>0?' · полная через '+Math.ceil(remaining/60)+' мин.':'');
 }
 function raidButton(label,action,cls='',disabled=false){return '<button data-raid="'+esc(action)+'" class="'+cls+'"'+(disabled?' disabled':'')+'>'+label+'</button>';}
+function winterUrl(id,tab=''){
+  const hash=/^#tgWebApp/.test(location.hash)?location.hash:'';
+  return '/winter-event?chat='+encodeURIComponent(id)+(tab?'&tab='+encodeURIComponent(tab):'')+hash;
+}
+function winterLobby(data){
+  const share=data.invite_url?raidButton('Поделиться приглашением','winter-share','small'):'';
+  return '<div class="card"><span class="eyebrow">МАНДАРИНОВОЕ НАШЕСТВИЕ'+(data.winter_hard?' · LV.25':'')+'</span><h2>'+esc(data.boss_name)+'</h2><p>Отряд: '+data.participants.length+' / 3. '+(data.winter_hard?'Нужно минимум двое. Каждый участник — от 20-го уровня и с победой над обычным боссом.':'Можно начать одному или дождаться союзников.')+'</p><div class="stack">'+data.participants.map(p=>'<div>'+esc(p.name)+'</div>').join('')+'</div><p class="muted">На сбор — 10 минут. Для награды нужно участвовать в бою.</p>'+share+'</div>';
+}
+function winterRaidResult(data){
+  const d=data.data;
+  const prizes=Object.entries(d.rewards||{}).map(([key,r])=>'<p>'+esc(d.players[key].fighter.name)+': +'+Number(r.slices)+' долек'+(r.bonus?' (включая '+Number(r.bonus)+' за первые победы дня)':'')+(r.royal_stones?' · королевская косточка':r.stones?' · особо крупная косточка':'')+'</p>').join('');
+  const own=d.rewards?.[String(data.actor_id)];
+  const next=own?(d.winter.boss?(d.winter.hard?'':'<a class="event-quiet" href="'+esc(winterUrl(data.chat_id,'boss'))+'">К усиленному вызову →</a>'):raidButton('Продолжить охоту →','winter-continue','primary')):'';
+  return '<div class="card"><h2>'+esc(d.result)+'</h2>'+prizes+next+'</div>';
+}
 function nazarickBlessingPanel(data){
   const offer=data.data?.nazarick?.blessing_offer;if(!offer)return '';
   const eligible=offer.eligible.includes(String(data.actor_id)),voted=offer.votes[String(data.actor_id)];
@@ -1694,6 +1711,7 @@ function raidPhaseLabel(data){
   if(data.kingdom_id)return 'ЗАЩИТА ПОСЕЛЕНИЯ · РАУНД '+data.data.round;
   if(data.guild_run_id)return 'ЗАКАЗ ГИЛЬДИИ · РАУНД '+data.data.round;
   const nz=data.data?.nazarick_view;if(nz)return 'НАЗАРИК · '+(data.nazarick_run_id?'ЭТАЖ ':'БОСС ')+nz.stage+' / '+(data.nazarick_run_id?10:5)+' · '+nz.phase_name+' · РАУНД '+nz.stage_round;
+  if(data.winter_event){const d=data.data;return (d.winter.hard?'УСИЛЕННЫЙ · LV.25 · ':'')+(d.winter.boss?'ФАЗА '+d.phase+' / 3':'МАНДАРИНОВОЕ НАШЕСТВИЕ')+' · РАУНД '+d.round;}
   if(data.kind==='encounter')return 'РП-ВСТРЕЧА · РАУНД '+data.data.round;
   const d=data.data;return (data.boss_id==='chaplain'&&d.phase<3?'РЕГЛАМЕНТ':('ФАЗА '+d.phase+' / '+(data.phase_count||d.phase_count||2)))+' · РАУНД '+d.round;
 }
@@ -1794,11 +1812,11 @@ function raidScreen(data,{vitals,casts,hold=false}={}){
   let body='';
   if(data.status==='lobby'){
     body='<div class="card"><h2>'+esc(data.boss_name)+'</h2>'+(data.loot_name?'<p class="muted">'+esc(data.loot_name)+': 70% при полной награде; пятая такая победа без выпадения гарантирует трактат. '+esc(data.encounter_rules||(data.fixed_level?'Фиксированный уровень '+data.fixed_level+', без подстройки характеристик под отряд.':'Уровень босса подстраивается под отряд и выше самого сильного бойца.'))+'</p>':'')+'<p>Отряд: '+data.participants.length+' / 3</p><div class="stack">'+data.participants.map(p=>'<div>'+esc(p.name)+' · '+(p.personal?'личный персонаж':'раб: '+esc(p.fighter_name))+'</div>').join('')+'</div><p class="muted">От 1 до 3 игроков против одного босса. Можно начать в одиночку или вдвоём. Вход бесплатный. Каждый выбирает одно действие за раунд одновременно с остальными.</p><p class="muted">На сбор — 10 минут. На выбор в бою — 2 минуты. После трёх пропусков подряд награды отключаются; для награды нужны минимум два ручных действия.</p><p>'+esc(raidRewardStatus(data.reward_status))+'</p><p class="muted">Кулдаун полной награды — 1 час на аккаунт и босса, общий для всех чатов и бойцов. Поражение и повторные победы не продлевают его.</p></div>';
-    if(data.kind==='encounter')body=encounterLobby(data);
+    if(data.kind==='encounter')body=data.winter_event?winterLobby(data):encounterLobby(data);
     if(data.boss_id==='nazarick')body='<div class="card"><span class="eyebrow">НАЗАРИК · ПЯТЬ ПОЛНОЦЕННЫХ БОССОВ</span><h2>'+esc(data.boss_name)+'</h2><p>Шалтир → Демиург → Альбедо → ложный король → Аинз. У стражей и Пандоры по две фазы, у Аинза — шесть. От одного до трёх игроков, противники сменяют друг друга.</p><p>После каждого из трёх стражей отряд полностью восстанавливается, включая погибших. Между фазами и после Пандоры восстановления нет. После поражения можно единогласно принять благословение: переиграть текущего босса с «Сюжетной бронёй», отказавшись от билета для всей группы. Только один раз за поход.</p><p>Полная награда за весь рейд: одна случайная легендарная пассивка и 70% на билет смены класса без потери уровня. До 100 раундов на каждого противника.</p><p>Отряд: '+data.participants.length+' / 3</p>'+data.participants.map(p=>'<p>'+esc(p.name)+'</p>').join('')+'</div>';
-    body+='<div class="card"><h3>'+(me?'Твой боец':data.is_master?'Присоединиться самому · необязательно':'Присоединиться')+'</h3><div class="stack">'+data.choices.map(c=>raidButton(esc(c.name),c.rp_template?'joinrp:'+c.rp_template:'join:'+(c.personal?'p':'s')+':'+c.fighter_id,me?.fighter_id===c.fighter_id&&me?.personal===c.personal&&(me?.rp_template||null)===(c.rp_template||null)?'primary':'',!me&&data.participants.length>=3)).join('')+'</div><p class="muted">'+(data.enterprise_defense?'Только обычные личные персонажи. Снимки фиксируются при старте; постоянная прогрессия не меняется.':data.kind==='encounter'?'Обычный персонаж использует текущую сборку; RP-персонаж — отдельный шаблон из /рп. Изменения сохраняются только внутри встречи.':'Перед стартом заверши обязательный выбор класса в меню арены. В рейде участвует твой личный персонаж.')+'</p></div>';
-    if(data.actor_id===data.creator_id)body+='<div class="row">'+raidButton(data.kind==='encounter'?'Начать встречу':'Начать рейд','start','primary',data.participants.length<(data.enterprise_defense?2:1)||data.participants.length>3)+raidButton('Отменить сбор','cancel','danger')+'</div>';
-    if(me&&(data.actor_id!==data.creator_id||data.kind==='encounter'))body+=raidButton('Выйти из отряда','leave');
+    body+='<div class="card"><h3>'+(me?'Твой боец':data.is_master?'Присоединиться самому · необязательно':'Присоединиться')+'</h3><div class="stack">'+data.choices.map(c=>raidButton(esc(c.name),c.rp_template?'joinrp:'+c.rp_template:'join:'+(c.personal?'p':'s')+':'+c.fighter_id,me?.fighter_id===c.fighter_id&&me?.personal===c.personal&&(me?.rp_template||null)===(c.rp_template||null)?'primary':'',!me&&data.participants.length>=3)).join('')+'</div><p class="muted">'+(data.enterprise_defense?'Только обычные личные персонажи. Снимки фиксируются при старте; постоянная прогрессия не меняется.':data.winter_event?'Участвует твой личный персонаж с текущей сборкой. Боевые мини-игры включены.':data.kind==='encounter'?'Обычный персонаж использует текущую сборку; RP-персонаж — отдельный шаблон из /рп. Изменения сохраняются только внутри встречи.':'Перед стартом заверши обязательный выбор класса в меню арены. В рейде участвует твой личный персонаж.')+'</p></div>';
+    if(data.actor_id===data.creator_id)body+='<div class="row">'+raidButton(data.winter_event?'Начать бой':data.kind==='encounter'?'Начать встречу':'Начать рейд','start','primary',data.participants.length<(data.enterprise_defense||data.winter_hard?2:1)||data.participants.length>3)+raidButton('Отменить сбор','cancel','danger')+'</div>';
+    if(me&&(data.actor_id!==data.creator_id||data.kind==='encounter'&&!data.winter_event))body+=raidButton('Выйти из отряда','leave');
   }else if(data.data){
     const d=data.data,own=d.players[String(data.actor_id)];
     const targets=d.intent.targets.map(k=>d.players[k]?.fighter.name||d.summons?.[k]?.name).filter(Boolean).map(esc).join(', ');
@@ -1807,7 +1825,7 @@ function raidScreen(data,{vitals,casts,hold=false}={}){
     if(data.kind==='encounter'){
       const intents=raidPlaying?'<p>Разыгрывается раунд</p>':Object.entries(d.enemy_intents||{}).filter(([key])=>d.enemies[key].hp>0).map(([key,i])=>'<p><b>'+esc(d.enemies[key].name)+'</b>: '+esc(i.text)+(i.targets.length?' → '+i.targets.map(k=>esc(raidName(data,k))).join(', '):'')+soloRaidBroodIntercept(data,key,i)+'</p>').join('');
       const spaciousGroup=data.guild_run_id&&Object.keys(d.enemies).length>1&&Object.keys(d.players).length>1&&Math.max(Object.keys(d.enemies).length,Object.keys(d.players).length)>=3;
-      body='<div class="raid-intent"><span class="eyebrow">'+raidPhaseLabel(data)+'</span><h3>Намерения противников</h3>'+intents+'<small>'+(data.guild_run_id?'Гильдия охотников · награда после завершения заказа':data.enterprise_defense?'Защита предприятий · три орка A-ранга':'Мастер: '+esc(data.master_name)+' · награды отключены')+'</small></div><div class="raid-field encounter-field'+(data.guild_run_id?' guild-field':data.enterprise_defense?' enterprise-defense-field':'')+(spaciousGroup?' guild-party-field':'')+'" data-biome="'+esc(data.guild_biome||'mines')+'" data-scenery="'+esc(data.guild_scenery?.key||'biome')+'" aria-label="Отряд слева внизу, противники справа вверху">'+Object.entries(d.enemies).map(([key,f],i)=>encounterPortrait(f,key,i)).join('')+Object.entries(d.players).map(([key,p],i)=>raidPortrait(p.fighter,key,p,i)).join('')+'</div>';
+      body='<div class="raid-intent"><span class="eyebrow">'+raidPhaseLabel(data)+'</span><h3>Намерения противников</h3>'+intents+'<small>'+(data.guild_run_id?'Гильдия охотников · награда после завершения заказа':data.enterprise_defense?'Защита предприятий · три орка A-ранга':data.winter_event?'Мандариновое нашествие · дольки за победу':'Мастер: '+esc(data.master_name)+' · награды отключены')+'</small></div><div class="raid-field encounter-field'+(data.guild_run_id?' guild-field':data.enterprise_defense?' enterprise-defense-field':'')+(spaciousGroup?' guild-party-field':'')+'" data-biome="'+esc(data.guild_biome||'mines')+'" data-scenery="'+esc(data.guild_scenery?.key||'biome')+'" aria-label="Отряд слева внизу, противники справа вверху">'+Object.entries(d.enemies).map(([key,f],i)=>data.winter_event&&f.hp<=0?'':encounterPortrait(f,key,i)).join('')+(data.winter_event?raidDialogue(data):'')+Object.entries(d.players).map(([key,p],i)=>raidPortrait(p.fighter,key,p,i)).join('')+'</div>';
     }
     body+=chaplainPanel(data,own);
     body+=mimicPanel(data);
@@ -1831,15 +1849,19 @@ body='<div class="raid-intent"><span class="eyebrow">'+esc(raidPhaseLabel(data))
       }else body+='<h3>Наблюдение за рейдом</h3><p class="muted">'+(own?'Твой боец выбыл. Отряд может продолжить бой.':'Ты зритель. Выбор действий доступен участникам отряда.')+'</p>';
       body+=(window.ArenaQTEWatch?.buttons('raid',data.token,data.qte_watch,Object.fromEntries(Object.values(d.players).map(p=>[p.actor_id,p.fighter.name])))||'')+'</div>';
     }else{
-      body+='<div class="card"><h2>'+esc(d.result)+'</h2>'+Object.entries(d.rewards).map(([key,r])=>'<p>'+esc(d.players[key].fighter.name)+': +'+r.francs+' ₣ · +'+r.xp+' XP'+(r.full_reward===false?' · повторная награда 20%':r.full_reward?' · полная награда':'')+(r.loot?' · 📜 '+esc(r.loot):'')+(r.class_ticket?' · 🎟️ '+esc(r.class_ticket_name):'')+(r.forge_seal?' · ⚒️ '+esc(r.forge_seal)+' +1':'')+(r.cult_contribution?' · культ +'+esc(r.cult_contribution):'')+'</p>').join('')+'</div>';
+      if(data.winter_event)body+=winterRaidResult(data);
+      else body+='<div class="card"><h2>'+esc(d.result)+'</h2>'+Object.entries(d.rewards).map(([key,r])=>'<p>'+esc(d.players[key].fighter.name)+': +'+r.francs+' ₣ · +'+r.xp+' XP'+(r.full_reward===false?' · повторная награда 20%':r.full_reward?' · полная награда':'')+(r.loot?' · 📜 '+esc(r.loot):'')+(r.class_ticket?' · 🎟️ '+esc(r.class_ticket_name):'')+(r.forge_seal?' · ⚒️ '+esc(r.forge_seal)+' +1':'')+(r.cult_contribution?' · культ +'+esc(r.cult_contribution):'')+'</p>').join('')+'</div>';
     }
     body+=(demo&&data.status==='active'?raidButton('Показать атаки · демо','preview','small'):'')+'<div class="card raid-log"><h3>Ход боя</h3>'+d.log.slice(-12).map(e=>'<p><small>Раунд '+e.round+'</small> <b>'+esc(e.actor_name||raidName(data,e.actor))+'</b>: '+esc(e.text)+(e.target&&e.target!==e.actor?' → '+esc(raidName(data,e.target)):'')+'</p>').join('')+'</div>';
     if(data.kind==='encounter'&&data.status==='active'&&data.is_master)body+='<div class="card"><h3>Управление мастера</h3><p class="muted">Досрочное завершение останавливает бой и текущие мини-игры. Наград нет.</p>'+raidButton('Завершить встречу','finish','danger')+'</div>';
     if(demo&&data.boss_id==='kit')body+='<div class="row">'+[1,2,3].map(n=>raidButton('Фаза '+n+' · демо','kitphase:'+n,'small')).join('')+'</div>';
-  }else body='<div class="card"><h2>Сбор рейда закрыт</h2><p>Новый отряд можно собрать командой /рейд в чате.</p></div>';
+  }else body='<div class="card"><h2>Сбор рейда закрыт</h2><p>'+(data.winter_event?'Новый отряд можно собрать на Ёлочной площади.':'Новый отряд можно собрать командой /рейд в чате.')+'</p></div>';
   if(data.status==='finished')body+=petRewards(data.data?.rewards?.[String(data.actor_id)]?.pet_rewards);
   if(data.kingdom_id)body=body.replace('Мастер: '+esc(data.master_name)+' · награды отключены','Защита поселения · без обычных наград арены');
-  app.innerHTML='<section class="menu raid-screen">'+top(data.enterprise_defense?'Защита предприятий':data.kingdom_id?'Вылазка · поселение':data.guild_run_id?'Гильдия · заказ':data.kind==='encounter'?'РП-встреча':data.silent?'Тихий рейд':'Командный рейд','ГНИДА · ЧАТ '+chat,raidButton('Обновить','refresh','small'))+'<div class="content">'+body+'<div class="row">'+raidButton(data.kingdom_id?'К поселению':data.guild_run_id?'К карте похода':data.enterprise_defense?'К предприятиям':data.kind==='encounter'?'В RP-меню':'В меню арены',data.kingdom_id?'kingdom':data.guild_run_id?'guild':data.enterprise_defense?'holdings':data.kind==='encounter'?'rp':'menu','small')+'</div></div></section>';
+  if(data.winter_event&&!document.querySelector('link[data-winter-event-css]')){
+    const css=document.createElement('link');css.rel='stylesheet';css.href='/static/winter-event.css';css.dataset.winterEventCss='1';document.head.append(css);
+  }
+  app.innerHTML='<section class="menu raid-screen'+(data.winter_event?' winter-fight':'')+'"'+(data.winter_event?' data-winter-cosmetic="'+esc(data.data?.players[String(data.actor_id)]?.fighter.winter_cosmetic||'')+'"':'')+'>'+top(data.winter_event?'Мандариновое нашествие':data.enterprise_defense?'Защита предприятий':data.kingdom_id?'Вылазка · поселение':data.guild_run_id?'Гильдия · заказ':data.kind==='encounter'?'РП-встреча':data.silent?'Тихий рейд':'Командный рейд','ГНИДА · ЧАТ '+chat,raidButton('Обновить','refresh','small'))+'<div class="content">'+body+'<div class="row">'+(data.winter_event?'<a class="event-quiet" href="'+esc(winterUrl(chat))+'">На Ёлочную площадь</a>':raidButton(data.kingdom_id?'К поселению':data.guild_run_id?'К карте похода':data.enterprise_defense?'К предприятиям':data.kind==='encounter'?'В RP-меню':'В меню арены',data.kingdom_id?'kingdom':data.guild_run_id?'guild':data.enterprise_defense?'holdings':data.kind==='encounter'?'rp':'menu','small'))+'</div></div></section>';
   mountArenaAvatars();
   window.ArenaHats?.mount(app);
   if(data.boss_id==='whaler'){
@@ -2078,6 +2100,19 @@ app.addEventListener('click',async event=>{
   if(cmd==='guild'){await openGuild(raidCurrent.chat_id,raidCurrent.guild_run_id);return;}
   if(cmd==='kingdom'){await openKingdom(raidCurrent.chat_id);return;}
   if(cmd==='target'){selectEncounterTarget(arg);return;}
+  if(cmd==='winter-share'&&raidCurrent.invite_url){
+    const share='https://t.me/share/url?url='+encodeURIComponent(raidCurrent.invite_url)+'&text='+encodeURIComponent('Собираю отряд на Мандариновое нашествие');
+    if(tg?.openTelegramLink)tg.openTelegramLink(share);else window.open(share,'_blank','noopener');
+    return;
+  }
+  if(cmd==='winter-continue'&&raidCurrent.winter_event){
+    busy=true;
+    try{
+      const out=await api('/api/winter/'+raidCurrent.chat_id,{op:'continue',previous:raidCurrent.token});
+      if(out.token)raidScreen(await api('/api/raid/'+out.token));
+    }catch(error){toast(error.message);}finally{busy=false;}
+    return;
+  }
   if(cmd==='intercept'){await raidAction('intercept',{round:raidCurrent.data.round,source:arg});return;}
   if(cmd==='finish'){if(confirm('Завершить РП-встречу для всего отряда?'))await raidAction('finish');return;}
   if(cmd==='skill'){await raidAction('skill',{round:raidCurrent.data.round,skill:arg,...(raidCurrent.kind==='encounter'||raidCurrent.data?.multi_enemy?{target:encounterTarget}:{})});return;}

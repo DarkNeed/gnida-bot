@@ -1,7 +1,6 @@
-"""Rules and native-arena adapters for the isolated New Year preview."""
+"""Mandarin invasion combat rules shared by live arena and preview."""
 from copy import deepcopy
 import math
-from unittest.mock import patch
 
 from arena_engine import Skill, effect
 
@@ -202,7 +201,7 @@ def guard_perks(data,released,guards):
             clean=not any(c.get('weight',0)>0 for c in contacts)
             if mode=='block':
                 clean=perfect
-            if perfect and 'mittens' in perks and not perks['mittens']:
+            if mode=='block' and perfect and 'mittens' in perks and not perks['mittens']:
                 perks['mittens']=True; gain=restore(f,10)
                 log_event(data,key,key,f'Варежки без пальцев: точный блок · +{gain} энергии.')
             if mode=='dodge' and clean and 'pom' in perks and not perks['pom']:
@@ -294,74 +293,96 @@ def block_pattern(kind):
     return result
 
 
-def hooks(stack):
-    """Install adapters only for the lifespan of the loopback preview."""
-    import arena_action_queue as act
-    import arena_cultist_qte as patterns
-    import arena_engine as engine
-    import arena_encounters as enc
-    import arena_mirror_effects as gifts
-    import arena_raid_engine as raid
-    import arena_raid_web as raid_web
+ENEMY_SKILLS = {key: SKILLS[key] for key in ('winter_'+move for move in MOVES)}
+RHYTHM = {'winter_'+key: (values[4],values[5]) for key,values in MOVES.items()}
+
+
+def after_enemy_actions(data,released,guards,skills):
     import arena_unified_queue as queue
-    native_intents, native_land, native_advance = enc.set_intents, act._land, queue.advance
-    native_prepare, native_block = patterns.prepare, patterns.block_threats
-    native_begin, native_submit, native_cost = queue._begin, queue.submit, gifts.gift_cost
+    from arena_raid_engine import log_event, alive_players
+    guard_perks(data,released,guards)
+    for f in data['enemies'].values():
+        if f['winter_unit']=='boss' and f.get('winter_phase')==1 and not any(e['id'] in ('winter_open','winter_peel') for e in f['effects']):
+            f['effects'].append(peel())
+        if f['winter_unit']=='puddle' and any(r['source']==f['enemy_id'] for r in released):
+            f['hp']=0
+    advance_phase(data,skills)
+    update_retinue(data)
+    if not alive_players(data):
+        return
+    living=[f for f in data['enemies'].values() if f['hp']>0 and f['winter_unit']!='puddle']
+    for key, f in data['enemies'].items():
+        if living and f['winter_unit']=='rot' and f['hp']<=0 and not data['winter'].get('hard'):
+            f.update(winter_unit='puddle',winter_role='Осталась после гибели',name='Подгнившая лужа',
+                     hp=1,loadout=['winter_puddle'],effects=[],cooldowns={},winter_puddle_target=str(data['winter']['actor']))
+            f['stats']['max_hp']=1
+            q=queue.clock(data)
+            q['pending']=[e for e in q['pending'] if e['actor']!=key]
+            previous=dict(data['enemy_intents'])
+            intents(data)
+            for other in q['pending']:
+                if other['actor'] in previous:
+                    data['enemy_intents'][other['actor']]=previous[other['actor']]
+            cast=next(iter(sorted((e for e in q['pending'] if e['actor'] in {u['enemy_id'] for u in living}),key=lambda e:e['end'])),None)
+            if cast:
+                # A one-shot environmental hazard joins the next existing enemy release.
+                target=data['enemy_intents'][key]['targets'][0]
+                if target not in alive_players(data):
+                    target=next(iter(alive_players(data)),None)
+                if target is None:
+                    continue
+                data['enemy_intents'][key]['targets']=[target]
+                event=queue.schedule(q,key,'winter_puddle',target,cast['end']-q['time'])
+                event['intent']=deepcopy(data['enemy_intents'][key])
+            log_event(data,key,key,'Подгнил окончательно: лужа войдёт в следующую защиту.')
 
-    def set_intents(data, skills=None):
-        return intents(data) if data.get('winter') else native_intents(data,skills)
 
-    def clamp_phase_land(data,released,guards,skills,rng):
-        result=native_land(data,released,guards,skills,rng)
-        if not data.get('winter'):
-            return result
-        guard_perks(data,released,guards)
-        for f in data['enemies'].values():
-            if f['winter_unit']=='boss' and f.get('winter_phase')==1 and not any(e['id'] in ('winter_open','winter_peel') for e in f['effects']):
-                f['effects'].append(peel())
-            if f['winter_unit']=='puddle' and any(r['source']==f['enemy_id'] for r in released):
-                f['hp']=0
-        advance_phase(data,skills)
-        update_retinue(data)
-        living=[f for f in data['enemies'].values() if f['hp']>0 and f['winter_unit']!='puddle']
-        for key, f in data['enemies'].items():
-            if living and f['winter_unit']=='rot' and f['hp']<=0 and not data['winter'].get('hard'):
-                f.update(winter_unit='puddle',winter_role='Осталась после гибели',name='Подгнившая лужа',
-                         hp=1,loadout=['winter_puddle'],effects=[],cooldowns={},winter_puddle_target=str(data['winter']['actor']))
-                f['stats']['max_hp']=1
-                q=queue.clock(data)
-                q['pending']=[e for e in q['pending'] if e['actor']!=key]
-                previous=dict(data['enemy_intents'])
-                intents(data)
-                for other in q['pending']:
-                    if other['actor'] in previous:
-                        data['enemy_intents'][other['actor']]=previous[other['actor']]
-                cast=next(iter(sorted((e for e in q['pending'] if e['actor'] in {u['enemy_id'] for u in living}),key=lambda e:e['end'])),None)
-                if cast:
-                    # A one-shot environmental hazard joins the next existing enemy release.
-                    target=data['enemy_intents'][key]['targets'][0]
-                    event=queue.schedule(q,key,'winter_puddle',target,cast['end']-q['time'])
-                    event['intent']=deepcopy(data['enemy_intents'][key])
-                raid.log_event(data,key,key,'Подгнил окончательно: лужа войдёт в следующую защиту.')
-        return result
+def prepare(s,e,add,ident):
+    key=(ident or '').removeprefix('winter_')
+    if key not in MOVES or not ident.startswith('winter_'):
+        return False
+    for shape,delay,life in pattern(key,e['index'],s['player']['x'],s['player']['y'],e['angle']):
+        add(shape,delay,life)
+    return True
 
-    def prepare(s,e,add,ident):
-        key=(ident or '').removeprefix('winter_')
-        if key not in MOVES or not ident.startswith('winter_'):
-            return native_prepare(s,e,add,ident)
-        for shape,delay,life in pattern(key,e['index'],s['player']['x'],s['player']['y'],e['angle']):
-            add(shape,delay,life)
-        return True
 
-    def block(p,seed,params):
-        ident=p['skill'].get('base_id','')
-        key=ident.removeprefix('winter_')
-        if not ident.startswith('winter_') or key not in MOVES:
-            return native_block(p,seed,params)
-        return [dict(id=f'block:{i}',at=at,angle=angle+(seed%8)*math.pi/4,kind=kind,
-                     weight=w,warning=max(.49,params['warning'])+(.10 if kind=='wave' else 0),
-                     tier='heavy' if w>=.5 else 'normal' if w>=.25 else 'minor',strike=0,resolved=False)
-                for i,(at,angle,kind,w) in enumerate(block_pattern(key))]
+def block(p,seed,params):
+    ident=p['skill'].get('base_id','')
+    key=ident.removeprefix('winter_')
+    if not ident.startswith('winter_') or key not in MOVES:
+        return None
+    return [dict(id=f'block:{i}',at=at,angle=angle+(seed%8)*math.pi/4,kind=kind,
+                 weight=w,warning=max(.49,params['warning'])+(.10 if kind=='wave' else 0),
+                 tier='heavy' if w>=.5 else 'normal' if w>=.25 else 'minor',strike=0,resolved=False)
+            for i,(at,angle,kind,w) in enumerate(block_pattern(key))]
+
+
+def after_submit(data,key,fighter,skill,event):
+    from arena_unified_queue import duration
+    from arena_raid_engine import log_event
+    perks=fighter.get('winter_perks',{})
+    if perks.get('pom')=='ready' and skill.cost>0 and duration(fighter,skill)<=1.25:
+        perks['pom']=True
+        fighter['winter_discount']=skill.skill_id
+        log_event(data,key,key,'Шапка с помпоном возмездия: −6 к стоимости каста.')
+    if perks.get('lights') is False and event['reserved']>=22 and fighter['resource']<=20:
+        perks['lights']='ready'
+
+
+def begin(data,key,fighter):
+    fighter.pop('winter_discount',None)
+    if fighter.get('winter_perks',{}).get('lights')=='ready':
+        from arena_raid_engine import log_event
+        fighter['winter_perks']['lights']=True
+        log_event(data,key,key,'Гирлянда на честном слове: +'+str(restore(fighter,12))+' энергии.')
+
+
+def hooks(stack):
+    """Only the preview has a scripted ally and test-only player skills."""
+    from unittest.mock import patch
+    import arena_raid_engine as raid
+    import arena_unified_queue as queue
+    native_advance=queue.advance
 
     def advance(data, skills, rng=None):
         result=native_advance(data,skills,rng)
@@ -391,43 +412,5 @@ def hooks(stack):
             result=native_advance(data,skills,rng)
         return result
 
-    def submit(data,key,sid,target,skills,**kwargs):
-        f = queue.roster(data).get(key,{})
-        perks=f.get('winter_perks',{})
-        if not perks or sid not in SKILLS:
-            return native_submit(data,key,sid,target,skills,**kwargs)
-        original=skills[sid]
-        short=perks.get('pom')=='ready' and original.cost>0 and queue.duration(f,original)<=1.25
-        event=native_submit(data,key,sid,target,skills,**kwargs)
-        if short:
-            perks['pom']=True
-            f['winter_discount']=sid
-            raid.log_event(data,key,key,'Шапка с помпоном возмездия: −6 к стоимости каста.')
-        if perks.get('lights') is False and event['reserved']>=22 and f['resource']<=20:
-            perks['lights']='ready'
-        return event
-
-    def begin(data,key):
-        native_begin(data,key)
-        f=queue.roster(data).get(key,{})
-        f.pop('winter_discount',None)
-        if f.get('winter_perks',{}).get('lights')=='ready' and f.get('hp',0)>0:
-            f['winter_perks']['lights']=True
-            raid.log_event(data,key,key,'Гирлянда на честном слове: +'+str(restore(f,12))+' энергии.')
-
-    def cost(f,skill):
-        value=native_cost(f,skill)
-        if f.get('winter_discount')==skill.skill_id or (
-            f.get('winter_perks',{}).get('pom')=='ready' and skill.skill_id in SKILLS
-            and queue.duration(f,skill)<=1.25):
-            return max(0,value-6)
-        return value
-
-    for module,name,handler in (
-        (enc,'set_intents',set_intents),(act,'_land',clamp_phase_land),(queue,'advance',advance),
-        (queue,'submit',submit),(queue,'_begin',begin),(patterns,'prepare',prepare),(patterns,'block_threats',block),
-        (gifts,'gift_cost',cost),(engine,'gift_cost',cost),(raid_web,'gift_cost',cost),
-    ):
-        stack.enter_context(patch.object(module,name,handler))
+    stack.enter_context(patch.object(queue,'advance',advance))
     stack.enter_context(patch.dict(raid.BOSS_SKILLS,SKILLS))
-    stack.enter_context(patch.dict(patterns.RHYTHM,{'winter_'+k:(v[4],v[5]) for k,v in MOVES.items()}))

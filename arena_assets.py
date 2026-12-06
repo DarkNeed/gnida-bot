@@ -78,6 +78,7 @@ def _render_arena_index(root: Path, signature: tuple) -> tuple[str, str]:
         .read_text(encoding="utf-8")
         .replace('href="/static/arena-lobby.css"', f'href="/static/arena-lobby.css?v={version}"')
         .replace('src="/static/arena-hats.js"', f'src="/static/arena-hats.js?v={version}"')
+        .replace('src="/static/winter-patterns.js"', f'src="/static/winter-patterns.js?v={version}"')
         .replace('href="/static/mirror-dungeon.css"', f'href="/static/mirror-dungeon.css?v={version}"')
         .replace('src="/static/mirror-dungeon.js"', f'src="/static/mirror-dungeon.js?v={version}"')
         .replace('<script src="/static/holdings.js"', f'<link rel="stylesheet" href="/static/npc-workers.css?v={version}"><script src="/static/npc-workers.js?v={version}"></script><script src="/static/holdings.js"')

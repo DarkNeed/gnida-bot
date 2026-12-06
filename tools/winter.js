@@ -2,7 +2,20 @@
   'use strict';
   const qs = s => document.querySelector(s);
   const panel=qs('#panel'), message=qs('#message');
-  let state, tab=location.hash.slice(1)||'hunt', busy=false, group='gear';
+  const live=document.body.dataset.liveEvent==='1',params=new URLSearchParams(location.search);
+  const chat=params.get('chat'), tg=window.Telegram?.WebApp;
+  const launchHash=live&&/^#tgWebApp/.test(location.hash)?location.hash:'';
+  const arenaLink=(entry,wardrobe=false)=>live?'/?tgWebAppStartParam='+encodeURIComponent(entry)+(wardrobe?'&arenaTab=wardrobe':'')+launchHash:
+    entry.startsWith('r_')?'/winter/arena?tgWebAppStartParam='+entry:'/winter/arena'+(wardrobe?'?view=wardrobe':'');
+  let state, tab=(live?params.get('tab'):location.hash.slice(1))||'hunt', busy=false, group='gear';
+  if(live){
+    tg?.ready?.();tg?.expand?.();
+    qs('.event-settings').hidden=true;
+    qs('button[data-action="leave"]').hidden=true;
+    const links=qs('.event-footer').querySelectorAll('a');
+    links[0].href=arenaLink('menu_'+chat);
+    links[1].href=arenaLink('menu_'+chat,true);
+  }
   const art=(key,alt='')=>'<img src="/static/assets/winter-v2/'+key+'.webp" alt="'+alt+'">';
   const icon={mittens:'mittens',pom:'shop-pom',lights:'lights',olivier:'olivier',herring:'herring',trail:'slice',
     cap:'hat-fit-v2',frame:'frost',crown:'crown',crate:'shop-crate'};
@@ -28,7 +41,7 @@
     for(const id of ['slices','stones','royal_stones','xp'])qs('#'+id).textContent=w[id];
     qs('#today').textContent=Math.min(w.today,3)+' / 3';
     qs('#resume').hidden=!w.active;
-    qs('#resume-link').href='/winter/arena?tgWebAppStartParam=r_'+w.active;
+    qs('#resume-link').href=arenaLink('r_'+w.active);
     if(!['hunt','shop','boss'].includes(tab))tab='hunt';
     document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
     if(tab==='hunt'){
@@ -39,12 +52,13 @@
     } else if(tab==='boss'){
       panel.innerHTML='<div class="event-boss-layout"><div><small>03 / БОСС СОБЫТИЯ</small><h2>Ублюдок ебаный</h2><p>Три фазы. Чистая защита открывает окно первой фазы. В отряде опасности от помощников могут накладываться на атаки босса.</p>'+
         '<div class="event-phase-list"><span>01 / Злая цедра</span><span>02 / Голая мякоть</span><span>03 / Последняя долька</span></div>'+
-        '<p class="event-prize">Победа: 32 дольки и особо крупная косточка. '+(w.boss_wins?'Титул получен: «Почистил ублюдка». <a href="/winter/arena?view=wardrobe">Надеть в «Облике» ↗</a>':'Первая победа: титул «Почистил ублюдка».')+'</p>'+primary('boss','Вызвать босса →')+
+        '<p class="event-prize">Победа: 32 дольки и особо крупная косточка. '+(w.boss_wins?'Титул получен: «Почистил ублюдка».':'Первая победа: титул «Почистил ублюдка».')+'</p>'+primary('boss',live?'Вызвать соло →':'Вызвать босса →')+
+        (live?primary('boss','Собрать отряд','data-party="1"'):'')+
         '</div>'+art('boss','Мандариновый босс в шапке')+'</div>'+
-        '<section class="event-side event-hard-boss"><div><small>СЛОЖНЫЙ РЕЖИМ · LV.25</small><h3>Усиленный вызов</h3><p>Для отряда 20-го уровня с экипировкой. Босс призывает по двое приспешников, и они прикрывают его. В демо второй боец действует автоматически.</p>'+
+        '<section class="event-side event-hard-boss"><div><small>СЛОЖНЫЙ РЕЖИМ · LV.25</small><h3>Усиленный вызов</h3><p>Для отряда 20-го уровня с экипировкой. Босс призывает по двое приспешников, и они прикрывают его. '+(live?'Нужны 2–3 игрока, победивших обычного босса.':'В демо второй боец действует автоматически.')+'</p>'+
         (w.boss_wins?'<p class="event-prize">Победа: 64 дольки и 1 королевская косточка. Это единственная валюта для покупки короны.</p>':'<p>Откроется после победы над обычным боссом.</p>')+
         '</div>'+primary('hard_boss','Вызвать усиленного →',w.boss_wins?'':'disabled')+'</section>'+
-        '<div class="event-side"><div><b>Тренировка без наград</b><p>Можно проверить механику конкретной фазы.</p></div><div class="event-phase-buttons">'+[1,2,3].map(n=>'<button class="event-quiet" data-action="boss" data-phase="'+n+'">Фаза '+n+'</button>').join('')+'</div></div>';
+        (live?'':'<div class="event-side"><div><b>Тренировка без наград</b><p>Можно проверить механику конкретной фазы.</p></div><div class="event-phase-buttons">'+[1,2,3].map(n=>'<button class="event-quiet" data-action="boss" data-phase="'+n+'">Фаза '+n+'</button>').join('')+'</div></div>');
     } else {
       panel.innerHTML='<div class="event-section-top"><div><small>02 / ОБМЕН ДОЛЕК</small><h2>Праздничная лавка</h2><p>Салаты можно съесть после покупки. Снаряжение и облик нужно надеть.</p></div></div>'+
         '<div class="event-filters">'+[['gear','Снаряжение'],['salads','Салаты'],['cosmetics','Косметика и трофеи']].map(([k,n])=>'<button class="event-quiet" data-group="'+k+'" aria-pressed="'+(group===k)+'">'+n+'</button>').join('')+'</div>'+
@@ -66,6 +80,14 @@
     }
   }
   async function request(url, body){
+    if(live){
+      if(!/^-?\d{1,16}$/.test(chat||'')||!tg?.initData)throw new Error('Открой Ёлочную площадь из меню арены в Telegram.');
+      const headers={'X-Telegram-Init-Data':tg.initData};
+      if(body)headers['Content-Type']='application/json';
+      const r=await fetch('/api/winter/'+encodeURIComponent(chat),{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined});
+      const result=await r.json();if(!r.ok)throw new Error(result.error||'Не удалось открыть ивент.');
+      return result;
+    }
     const r=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);
     const result=await r.json();if(!r.ok)throw new Error(result.error||'Действие не выполнено.');return result;
   }
@@ -77,14 +99,20 @@
   document.addEventListener('click',async e=>{
     const btn=e.target.closest('button');
     if(!btn)return;
-    if(btn.dataset.tab){tab=btn.dataset.tab;history.replaceState(null,'','#'+tab);render();return;}
+    if(btn.dataset.tab){
+      tab=btn.dataset.tab;
+      if(live){params.set('tab',tab);history.replaceState(null,'','?'+params+launchHash);}
+      else history.replaceState(null,'','#'+tab);
+      render();return;
+    }
     if(btn.dataset.group){group=btn.dataset.group;render();return;}
     const op=btn.dataset.action;
     if(!op||busy)return;
     busy=true;btn.disabled=true;
     try{
       const out=await request('/winter/api/action',{op,key:btn.dataset.key||'',phase:Number(btn.dataset.phase||0),
-        defense:qs('#defense').value,party:qs('#party').checked,fast:qs('#fast').checked});
+        defense:qs('#defense').value,party:live?btn.dataset.party==='1':qs('#party').checked,fast:!live&&qs('#fast').checked});
+      if(out.token){location.assign(arenaLink('r_'+out.token));return;}
       if(out.url){location.assign(out.url);return;}
       await load();note(out.notice);
     }catch(err){note(err.message);}

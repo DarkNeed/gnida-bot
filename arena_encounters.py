@@ -154,6 +154,9 @@ def create_encounter(participants, sources, classes, skills, roster, master_id):
 
 
 def set_intents(data, skills=None):
+    if data.get('winter'):
+        from arena_winter_combat import intents
+        return intents(data)
     if data.get('nazarick_run_id') and any(f.get('nzd_guardian') for f in data['enemies'].values()):
         from arena_nazarick_dungeon_rules import intents
         return intents(data)

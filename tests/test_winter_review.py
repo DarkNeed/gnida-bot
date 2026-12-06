@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import arena_mirror_effects
-from tools import winter_combat as combat
+import arena_winter_combat as combat
 from tools.preview_winter import WinterDB, change_shop, wallet
 from database import Database
 from arena_assets import render_arena_index

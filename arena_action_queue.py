@@ -264,7 +264,11 @@ def _release(data, key, skills):
 def _land(data, released, guards, skills, rng):
     from arena_combined_damage import incoming_group
     with incoming_group(data, released, skills):
-        return _land_group(data, released, guards, skills, rng)
+        result = _land_group(data, released, guards, skills, rng)
+    if data.get('winter'):
+        from arena_winter_combat import after_enemy_actions
+        after_enemy_actions(data,released,guards,skills)
+    return result
 
 
 def _land_group(data, released, guards, skills, rng):

@@ -20,6 +20,7 @@ from arena_raid_engine import (
 )
 from arena_archprogress import skill_branch
 from arena_relics import RELIC_IDS,DUNGEON_RELIC_IDS,TICKET_ID,TICKET_NAME
+import arena_winter_store as winter_store
 
 RAID_LOBBY_SECONDS = 600
 RAID_REWARD_COOLDOWN = 3600
@@ -37,6 +38,7 @@ def raid_reward_now():
 
 class RaidMixin:
     def _connect_raids(self):
+        winter_store.connect(self)
         self.connection.executescript("""
             CREATE TABLE IF NOT EXISTS arena_raids (
                 token TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, creator_id INTEGER NOT NULL,
@@ -250,6 +252,10 @@ class RaidMixin:
             or self._raid_row_locked(row["token"])["status"] != "active"
         ):
             raise ValueError("Рейд уже закрыт.")
+        if row.get('boss_id') == winter_store.RAID_ID:
+            winter_store.finish(self,row,data)
+            self._raid_save_locked(row,data,'finished')
+            return
         if data.get('guild_run_id'):
             self._guild_battle_finished_locked(row,data)
         if data.get('kingdom_id'):
@@ -607,6 +613,10 @@ class RaidMixin:
         async with self._lock:
             try:
                 row = self._raid_row_locked(token)
+                winter_info=(json.loads(row['encounter_json'])['winter']
+                             if row.get('boss_id')==winter_store.RAID_ID else None)
+                if winter_info and action=='join':
+                    winter_store.validate_entry(self,row,actor,winter_info)
                 if row.get('encounter_json') and json.loads(row['encounter_json']).get('nazarick_dungeon'):
                     raise ValueError('Отрядом и контрольными точками управляют через меню подземелья Назарика.')
                 protection=bool(row.get('encounter_json') and json.loads(row['encounter_json']).get('protection'))
@@ -745,6 +755,10 @@ class RaidMixin:
                                 )
                             )
                         classes, skills = self._fighter_catalog_locked()
+                        if winter_info:
+                            winter_store.start_combat(self,row,members,sources,classes,skills,winter_info)
+                            self.connection.commit()
+                            return self._raid_row_locked(token)
                         if row.get('boss_id') == 'encounter':
                             from arena_encounters import create_encounter
                             if protection:

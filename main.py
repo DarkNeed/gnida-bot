@@ -269,6 +269,7 @@ async def main() -> None:
                 create_arena_app(database, bot, token, publisher.changed, publisher.raid_changed,
                                  pets_payments_enabled=pets_payments_enabled, rp_publisher=publisher.raids,
                                  guild_publisher=guild_publisher, report_error=errors.report,
+                                 arena_username=username,
                                  defer_raid_changed=publisher.raids.defer,
                                  record_asset=cache_pressure.record_asset if cache_pressure else None)
             )

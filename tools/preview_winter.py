@@ -23,14 +23,15 @@ from arena_engine import xp_for_next_level
 from arena_unified_store import catalog
 from arena_web import ROOT, create_arena_app
 from database import Database
-from tools import winter_combat as winter
+import arena_winter_combat as winter
+from arena_winter_store import change_shop
+from arena_winter_web import patterns as native_patterns
 from tools.winter_art import svg
 import arena_unified_queue as queue
 
 TOOLS=Path(__file__).resolve().parent
 MSK=timezone(timedelta(hours=3))
 HUNT_PACKS=(('dash','seeds'),('rot','dash'),('seeds','rot','dash'),('seeds','rot'))
-ITEMS={**winter.GEAR,**winter.SALADS,**winter.COSMETICS}
 HAT_REWARDS={'cap':'winter_cap','crown':'winter_crown'}
 FOE_SHAPES=('boss','boss-2','boss-3','dash','seeds','rot','puddle','crate','tree')
 SESSION_COOKIE='winter_review_v4'
@@ -96,46 +97,6 @@ class WinterDB(Database):
         return super()._raid_finish_locked(row,data)
 
 
-def change_shop(value, op, key):
-    if key not in ITEMS:
-        raise ValueError('Этого товара нет в лавке.')
-    owned=value['pack'].get(key,0)
-    if op=='buy':
-        coin='slices'
-        if key in winter.SALADS:
-            _,cost,_,limit=winter.SALADS[key]
-            if limit and value['bought'].get(key,0)>=limit:
-                raise ValueError('Лимит порций на сезон исчерпан.')
-        elif key in winter.GEAR:
-            _,_,cost,_=winter.GEAR[key]
-            if owned: raise ValueError('Предмет уже в коллекции.')
-        else:
-            _,cost=winter.COSMETICS[key]
-            if owned: raise ValueError('Предмет уже в коллекции.')
-            if key in winter.TROPHY_PRICES:coin,cost=winter.TROPHY_PRICES[key],1
-        if value[coin]<cost:
-            raise ValueError({'slices':'Не хватает долек.','stones':'Нужна косточка за победу над обычным боссом.',
-                              'royal_stones':'Нужна королевская косточка за победу над усиленным боссом.'}[coin])
-        value[coin]-=cost; value['pack'][key]=owned+1
-        value['bought'][key]=value['bought'].get(key,0)+1
-        return 'Покупка в сумке.',0
-    if op=='eat' and owned and key in winter.SALADS:
-        xp=winter.SALADS[key][2]
-        value['pack'][key]-=1;value['xp']+=xp
-        return f'+{xp} боевого опыта.',xp
-    if op=='equip' and owned and key in winter.GEAR:
-        slot=winter.GEAR[key][1]
-        if value['equipped'].get(slot)==key:
-            value['equipped'].pop(slot)
-            return 'Снаряжение снято.',0
-        value['equipped'][slot]=key
-        return 'Снаряжение надето. Эффект действует со следующего боя.',0
-    if op=='equip' and owned and key in winter.COSMETICS:
-        value['cosmetic']='' if value['cosmetic']==key else key
-        return 'Облик обновлён.',0
-    raise ValueError('Действие недоступно.')
-
-
 def json_response(payload, status=200):
     return web.json_response(payload,dumps=lambda value:json.dumps(value,ensure_ascii=False),
                              status=status,headers={'Cache-Control':'no-store'})
@@ -194,14 +155,6 @@ async def application():
                            """body+='<div class="card"><h2>'+esc(d.result)+'</h2>'+
           (d.winter&&!d.winter.boss&&!d.winter.practice&&d.won?'<button type="button" class="event-primary" data-winter-continue="'+esc(data.token)+'">Продолжить охоту →</button>':'')+
           (d.winter?.boss&&!d.winter.hard&&!d.winter.practice&&d.won?'<a class="event-quiet" href="/winter-review#boss">К усиленному вызову →</a>':'')""",1),
-        '/static/qte-engine.js': patch_source('qte-unique/engine',
-                'if(cultPrepare(s,e,add,id)){',
-                'if(globalThis.WinterPatterns?.prepare(s,e,add,id)){}else if(cultPrepare(s,e,add,id)){').replace(
-                'const CULT_RHYTHM={','const CULT_RHYTHM={...globalThis.WinterPatterns?.rhythm,',1),
-        '/qte-lab/block/engine.js': patch_source('qte-block/engine','const cult=E.cultBlockThreats(p,seed,params);',
-                'const cult=globalThis.WinterPatterns?.block(p,seed,params)||E.cultBlockThreats(p,seed,params);'),
-        '/static/qte-view.js':patch_source('qte-view','else if(window.NazarickDungeonQTE?.glyph',
-                'else if(window.WinterPatterns?.glyph(ctx,g,t)){}\n          else if(window.NazarickDungeonQTE?.glyph'),
     }
     setup_lock=asyncio.Lock()
     # Keep the official event schedule out of the demo: local testing never
@@ -247,7 +200,9 @@ async def application():
             if response.status==200 and response.content_type=='application/json':
                 payload=json.loads(response.body)
                 target=payload if request.method=='GET' else payload.get('menu')
-                if isinstance(target,dict):target['winter_event']=True
+                if isinstance(target,dict):
+                    target['winter_event']=True
+                    target.pop('winter_url',None)
                 return json_response(payload)
             return response
         if request.path.startswith('/api/raid/'):
@@ -324,8 +279,7 @@ async def application():
                     start='b_'+duel['token']
         # Demo CSS, input hooks and Santa hats are loaded only on these pages.
         css='<link rel="stylesheet" href="/winter/winter.css">'
-        script='<script src="/winter/patterns.js"></script>'
-        page=render_arena_index(ROOT,winter_boss_hats=True,winter_theme=True).replace('<script src="https://telegram.org/js/telegram-web-app.js"></script>',boot(actor,fake_token,start)+script)
+        page=render_arena_index(ROOT,winter_boss_hats=True,winter_theme=True).replace('<script src="https://telegram.org/js/telegram-web-app.js"></script>',boot(actor,fake_token,start))
         wardrobe=' data-wardrobe="1"' if request.query.get('view') in ('wardrobe','hat') else ''
         selected=await db.arena_cosmetics(actor)
         frame=dict((c['slot'],c['id']) for c in selected if c['equipped']).get('frame')
@@ -521,10 +475,7 @@ async def application():
     # A single source for the pattern catalogue. The browser mirrors only
     # the small aiming transform; the authored constants are generated here.
     async def patterns(request):
-        book={k:list(winter.block_pattern(k)) for k in winter.MOVES}
-        rhythm={k:[v[4],v[5]] for k,v in winter.MOVES.items()}
-        text=(TOOLS/'winter_patterns.js').read_text(encoding='utf-8').replace('__BLOCK_BOOK__',json.dumps(book)).replace('__RHYTHM__',json.dumps(rhythm))
-        return web.Response(text=text,content_type='application/javascript',headers={'Cache-Control':'no-store'})
+        return web.Response(text=native_patterns(),content_type='application/javascript',headers={'Cache-Control':'no-store'})
 
     async def art(request):
         name=request.match_info['name']

@@ -72,6 +72,8 @@ BOSSES = {
         loot_skill="tigerslayer_flurry",
     ),
 }
+from arena_winter_combat import ENEMY_SKILLS as WINTER_ENEMY_SKILLS
+
 BOSS_SKILLS = {
     s.skill_id: s
     for s in (
@@ -106,6 +108,7 @@ BOSS_SKILLS = {
         ),
     )
 }
+BOSS_SKILLS.update(WINTER_ENEMY_SKILLS)
 BOSS_SKILLS.update(DOOF_SKILLS)
 BOSS_SKILLS.update(KIT_SKILLS)
 BOSS_SKILLS.update(WHALER_SKILLS)

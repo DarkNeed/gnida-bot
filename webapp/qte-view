@@ -146,6 +146,7 @@
           else if(g.motif==='bone'){
             ctx.translate(g.x,g.y);ctx.rotate(Math.atan2(g.vy,g.vx));ctx.lineWidth=g.r*.8;ctx.beginPath();ctx.moveTo(-g.r*1.6,0);ctx.lineTo(g.r*1.6,0);ctx.stroke();for(const end of[-1,1])for(const side of[-1,1])dot(end*g.r*1.6,side*g.r*.45,g.r*.6,'#e4dfda');
           }
+          else if(window.WinterPatterns?.glyph(ctx,g,t)){}
           else if(window.NazarickDungeonQTE?.glyph(ctx,g.motif,g.x,g.y,g.r,Math.atan2(g.vy,g.vx),c,t)){}
           else if(['ice','train'].includes(g.motif)){ctx.translate(g.x,g.y);ctx.rotate(Math.atan2(g.vy,g.vx));ctx.fillRect(-g.r*2,-g.r,g.r*4,g.r*2);}
           else{dot(g.x,g.y,g.r,c);if(g.motif==='ghost')arc(g.x,g.y,g.r+4,0,Math.PI*2,c,1);if(g.motif==='orb')arc(g.x,g.y,g.r+5,0,Math.PI*2,c,2);}

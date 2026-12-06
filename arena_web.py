@@ -521,10 +521,11 @@ async def _menu_view(db, chat: int, actor: int) -> dict:
 def create_arena_app(
     db, bot, token: str, changed=None, raid_changed=None, *, pets_payments_enabled=False,
     rp_publisher=None, guild_publisher=None, report_error=None, record_asset=None,
-    defer_raid_changed=None,
+    defer_raid_changed=None, arena_username=None,
 ) -> web.Application:
     from arena_guild_avatars import GuildAvatarCache
     from arena_identity import arena_identity, avatar_chat
+    import arena_winter_store as winter_store
 
     member_cache: OrderedDict[tuple[int, int], float] = OrderedDict()
     avatars = GuildAvatarCache(bot)
@@ -534,6 +535,9 @@ def create_arena_app(
         result['identity']=arena_identity(actor,await db.get_user(chat,actor),'menu',chat)
         result['characters']['payments_enabled']=pets_payments_enabled
         result['leaderboard']=await db.arena_leaderboard(actor)
+        result['winter_event']=winter_store.season() is not None
+        if result['winter_event']:
+            result['winter_url']='/winter-event?chat='+str(chat)
         return result
 
     async def read_member(chat: int, actor: int) -> None:
@@ -596,6 +600,8 @@ def create_arena_app(
         return response
 
     app = web.Application(middlewares=[guard], client_max_size=64 * 1024)
+    from arena_winter_web import add_routes as add_winter_routes
+    add_winter_routes(app,db,ACTOR,lambda chat,actor: require_member(bot,chat,actor))
     from arena_qte_watch import add_qte_watch_routes
     add_qte_watch_routes(app, db, read_member, lambda raw: validate_init_data(raw, token)['id'])
     image_slots = asyncio.Semaphore(2)
@@ -786,7 +792,14 @@ def create_arena_app(
         await db.arena_qte_refresh('raid',request.match_info['token'])
         row = await db.arena_raid_get(request.match_info["token"])
         await read_member(row["chat_id"], request[ACTOR])
-        return web.json_response(await raid_view(db, row, request[ACTOR]))
+        return web.json_response(await app_raid_view(row, request[ACTOR]))
+
+    async def app_raid_view(row, actor):
+        view=await raid_view(db,row,actor)
+        if view['winter_event'] and view['status']=='lobby' and arena_username:
+            from arena_links import arena_link
+            view['invite_url']=arena_link(arena_username,'r_'+row['token'])
+        return view
 
     async def post_raid(request):
         actor = request[ACTOR]
@@ -846,7 +859,7 @@ def create_arena_app(
                     defer_raid_changed and defer_raid_changed(row['token']))
         if raid_changed and not deferred and row.get('message_id'):
             await raid_changed(row["token"])
-        view = await raid_view(db, row, actor)
+        view = await app_raid_view(row, actor)
         if row.get('qte_submission'):
             view['qte_submission'] = row['qte_submission']
         return web.json_response(view)

@@ -38,6 +38,10 @@ def parameters(p, stats):
 
 
 def threats(p, seed, params):
+    from arena_winter_combat import block as winter_threats
+    winter = winter_threats(p,seed,params)
+    if winter is not None:
+        return winter
     from arena_cultist_qte import block_threats as cult_threats
     cult = cult_threats(p, seed, params)
     if cult is not None:

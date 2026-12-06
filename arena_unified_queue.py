@@ -173,6 +173,9 @@ def submit(data, key, sid, target, skills, *, ident=None, timeout=False):
     event = schedule(clock(data), key, sid, target, duration(actor, skill))
     consume_whisper(actor)
     event.update(reserved=cost, timeout=timeout)
+    if data.get('winter') and not timeout:
+        from arena_winter_combat import after_submit
+        after_submit(data,key,actor,skill,event)
     if skill.hostile:
         for owner, _, unit in summons.units(data).values():
             if owner == key:unit['prey'] = target
@@ -225,6 +228,9 @@ def _begin(data, key):
     # Direct opponents use the same begin boundary as the player's fighter.
     poison = begin_turn(fighter) if 'sides' in data or key in humans(data) else 0
     gain = restore_turn_resource(fighter)
+    if data.get('winter'):
+        from arena_winter_combat import begin
+        begin(data,key,fighter)
     if poison or gain:
         _log(data, key, key, ('Чума: −'+str(poison)+' HP. ' if poison else '') + ('Энергия: +'+str(gain)+'.' if gain else ''),
              **(dict(action_kind='resource_regen', resource_regen={key: gain}) if gain and not poison else {}))

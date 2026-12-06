@@ -35,6 +35,12 @@ def gift_cost(side, skill):
     cost=skill.cost
     if has_gift(side, "nerve") and side["hp"] <= side["stats"]["max_hp"] * 0.35:
         cost=max(1, (skill.cost * 4 + 4) // 5) if skill.cost else 0
+    if side.get('winter_discount')==skill.skill_id:
+        cost=max(0,cost-6)
+    elif skill.cost>0 and side.get('winter_perks',{}).get('pom')=='ready':
+        from arena_unified_queue import duration
+        if duration(side,skill)<=1.25:
+            cost=max(0,cost-6)
     return cost+cost_tax(side,skill)
 
 

@@ -152,25 +152,25 @@
 }
 
 /* Keep the larger boss anchored at the same ground line as before. */
-.winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]){
+.winter-fight .encounter-field .encounter-enemy:has(.raid-sprite:is([src*="/winter/art/boss"],[src*="/winter-v2/boss"])){
   --winter-boss-height:clamp(188px,23vw,249px);
   width:30%;right:0;top:calc(54% - var(--winter-boss-height));
 }
-.winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]) .raid-art{
+.winter-fight .encounter-field .encounter-enemy:has(.raid-sprite:is([src*="/winter/art/boss"],[src*="/winter-v2/boss"])) .raid-art{
   height:var(--winter-boss-height);
 }
-.winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]) .raid-hud{
+.winter-fight .encounter-field .encounter-enemy:has(.raid-sprite:is([src*="/winter/art/boss"],[src*="/winter-v2/boss"])) .raid-hud{
   max-width:193px;margin-inline:auto;
 }
-.winter-fight .encounter-field:has(.raid-sprite[src*="/winter/art/boss"]) .enemy-1{
+.winter-fight .encounter-field:has(.raid-sprite:is([src*="/winter/art/boss"],[src*="/winter-v2/boss"])) .enemy-1{
   right:26%;top:calc(61% - var(--winter-enemy-height));
 }
 @media(max-width:650px){
-  .winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]){
+  .winter-fight .encounter-field .encounter-enemy:has(.raid-sprite:is([src*="/winter/art/boss"],[src*="/winter-v2/boss"])){
     --winter-boss-height:clamp(144px,37vw,175px);width:40%;right:0;
   }
-  .winter-fight .encounter-field .encounter-enemy:has(.raid-sprite[src*="/winter/art/boss"]) .raid-hud{max-width:132px}
-  .winter-fight .encounter-field:has(.raid-sprite[src*="/winter/art/boss"]) .enemy-1{right:31%}
+  .winter-fight .encounter-field .encounter-enemy:has(.raid-sprite:is([src*="/winter/art/boss"],[src*="/winter-v2/boss"])) .raid-hud{max-width:132px}
+  .winter-fight .encounter-field:has(.raid-sprite:is([src*="/winter/art/boss"],[src*="/winter-v2/boss"])) .enemy-1{right:31%}
 }
 .winter-fight .encounter-field .encounter-enemy.enemy-1[data-winter-hard]{right:30%;top:calc(55% - var(--winter-enemy-height))}
 .winter-fight .encounter-field .encounter-enemy.enemy-2[data-winter-hard]{right:50%;top:calc(52% - var(--winter-enemy-height))}

@@ -478,7 +478,9 @@ def defense(p, stats, seed, enabled=None, preparation=1):
         count = 4 + (1 if npc >= 3 else 0)
         span = (count - 1) * (1.12 - .16 * d['intensity'])
     from arena_cultist_qte import RHYTHM
-    if (move := RHYTHM.get(p['skill'].get('base_id'))) is not None:
+    from arena_winter_combat import RHYTHM as WINTER_RHYTHM
+    ident = p['skill'].get('base_id')
+    if (move := RHYTHM.get(ident) or WINTER_RHYTHM.get(ident)) is not None:
         count, span = move
         d["warning"] = max(.57, d["warning"])
     events = [
@@ -606,7 +608,8 @@ def prepare(s, e):
 
     k = p["kind"]
     from arena_cultist_qte import prepare as cult_prepare
-    if cult_prepare(s, e, add, ident):
+    from arena_winter_combat import prepare as winter_prepare
+    if winter_prepare(s,e,add,ident) or cult_prepare(s, e, add, ident):
         _register_shapes(s, e, shapes)
         return
     from arena_guild_patterns import prepare as guild_prepare

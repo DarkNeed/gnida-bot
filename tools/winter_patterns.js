@@ -5,11 +5,7 @@
   const tau=Math.PI*2, orange='#ffa54e', pale='#ffe4a3', mint='#a4d899';
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const sprites={};
-  if(typeof Image!=='undefined'){
-    for(const [motif,asset] of Object.entries({winter_seed:'stone',winter_fruit:'dash',winter_slice:'slice',winter_hat:'hat'})){
-      const image=new Image();image.src='/static/assets/winter-v2/'+asset+'.webp';sprites[motif]=image;
-    }
-  }
+  const spriteNames={winter_seed:'stone',winter_fruit:'dash',winter_slice:'slice',winter_hat:'hat'};
   function prepare(s,e,add,id){
     const k=(id||'').slice(7);
     if(!id?.startsWith('winter_')||!Object.hasOwn(book,k))return false;
@@ -61,6 +57,9 @@
   }
   function glyph(ctx,g,t){
     if(!g.motif?.startsWith('winter_'))return false;
+    if(!sprites[g.motif]&&spriteNames[g.motif]&&typeof Image!=='undefined'){
+      const image=new Image();image.src='/static/assets/winter-v2/'+spriteNames[g.motif]+'.webp';sprites[g.motif]=image;
+    }
     ctx.translate(g.x,g.y);ctx.rotate(g.motif==='winter_fruit'?t*5:Math.atan2(g.vy,g.vx));
     const r=g.r;ctx.strokeStyle='#fff2c1';ctx.lineWidth=1.4;ctx.fillStyle=g.color||orange;
     const image=sprites[g.motif];

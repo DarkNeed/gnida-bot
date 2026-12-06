@@ -294,7 +294,7 @@
     if(Object.hasOwn(CULT_RHYTHM,p.skill.base_id))d.warning=Math.max(.57,d.warning);
     return d;
   }
-  const CULT_RHYTHM={cult_sign:[4,4.05],cult_voice:[4,3.9],cult_rite:[3,3.15],cult_depths:[4,4.1],
+  const CULT_RHYTHM={...globalThis.WinterPatterns?.rhythm,cult_sign:[4,4.05],cult_voice:[4,3.9],cult_rite:[3,3.15],cult_depths:[4,4.1],
     arch_cultist_cthulhu:[3,3.80],arch_cultist_yog:[4,3.90],cult_roots:[4,4.10],cult_yellow:[4,4.20],arch_cultist_hastur:[3,4.18]};
   const CULT_BLOCK={
     cult_sign:[[0,0,'slash',.29,'cult_ink'],[.53,2,'slash',.36,'cult_eye']],
@@ -504,7 +504,7 @@
       fan(bx,by,Math.atan2(ty-by,tx-bx),n,spread,delay,motif);};
     const cross=(radius=17,delay=0)=>{beam(x,0,x,H,radius,delay);beam(0,y,W,y,radius,delay+.12);};
     const diagonal=(theta,width=18,delay=0)=>{const dx=Math.cos(theta)*900,dy=Math.sin(theta)*900,cx=x+(tx-x)*.6,cy=y+(ty-y)*.6;beam(cx-dx,cy-dy,cx+dx,cy+dy,width,delay);};
-    if(cultPrepare(s,e,add,id)){
+    if(globalThis.WinterPatterns?.prepare(s,e,add,id)||cultPrepare(s,e,add,id)){
     }else if((id||'').startsWith('guild_')&&guildPrepare(s,e,add)){
     }else if(NZ?.identity(p)){
       for(const h of NZ.shapes(s,e)){const {delay,duration,...shape}=h;add(shape,delay,duration);}
