@@ -99,7 +99,7 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
             view=await response.json()
             self.assertTrue(view['winter_event'])
             self.assertIn('/winter-v2/',view['data']['enemies']['e1']['sprite_url'])
-            self.assertEqual(view['data']['enemies']['e1']['loadout'],['winter_hunt_dash'])
+            self.assertEqual(view['data']['enemies']['e1']['loadout'],['winter_hunt_dash_v2'])
             self.assertEqual(view['data']['players']['10']['fighter']['level'],19)
             if (view['qte'] or {}).get('challenge'):
                 break
@@ -213,9 +213,44 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
             await self.act('hunt',status=400)
             self.assertFalse((await (await self.http.get(f'/api/menu/{CHAT}',headers=self.headers())).json())['winter_event'])
 
+    async def test_menu_defers_ranking_and_wasteland_returns_equipped_prop_in_one_request(self):
+        await self.unlock_hard()
+        await self.act('buy',key='crate')
+        endpoint=f'/api/menu/{CHAT}'
+        with patch.object(self.db,'arena_leaderboard',new=AsyncMock(return_value={'entries':[]})) as rank:
+            response=await self.http.get(endpoint,headers=self.headers())
+            self.assertEqual(response.status,200,await response.text())
+            rank.assert_not_called()
+            self.assertNotIn('leaderboard',await response.json())
+            response=await self.http.post(endpoint,headers=self.headers(),json=dict(
+                action='cosmetic',slot='prop',cosmetic_id='winter_crate',compact=True))
+            self.assertEqual(response.status,200,await response.text())
+            appearance=await response.json()
+            self.assertNotIn('menu',appearance)
+            self.assertIn('winter_crate',[x['id'] for x in appearance['appearance']['cosmetics'] if x['equipped']])
+            response=await self.http.get(f'/api/leaderboard/{CHAT}',headers=self.headers())
+            self.assertEqual(response.status,200,await response.text())
+            rank.assert_awaited_once()
+        self.bot.get_chat_member.reset_mock()
+        response=await self.http.post(endpoint,headers=self.headers(),json=dict(action='wasteland',fighter=10,personal=True))
+        self.assertEqual(response.status,200,await response.text())
+        self.bot.get_chat_member.assert_awaited_once_with(CHAT,10)
+        started=await response.json()
+        self.assertEqual(started['battle']['token'],started['token'])
+        sides=started['battle']['state']['sides']
+        self.assertEqual(sides['a']['scene_prop']['id'],'winter_crate')
+        self.assertNotIn('scene_prop',sides['b'])
+        await self.db.arena_cosmetic_equip(10,'prop','')
+        view=await (await self.http.get('/api/battle/'+started['token'],headers=self.headers())).json()
+        self.assertNotIn('scene_prop',view['state']['sides']['a'])
+
     @unittest.skipUnless(os.environ.get('WINTER_LIVE_BROWSER')=='1','optional Playwright smoke test')
     async def test_production_arena_in_browser(self):
         await self.unlock_hard()
+        await self.act('buy',key='crate')
+        with self.db.connection:
+            self.db._grant_arena_cosmetic_locked(10,'winter_frost')
+        await self.db.arena_cosmetic_equip(10,'frame','winter_frost')
         script=Path(__file__).with_name('winter_live_browser.cjs')
         process=await asyncio.create_subprocess_exec(
             'node',str(script),env=dict(os.environ,WINTER_LIVE_URL=str(self.http.make_url('/')).rstrip('/'),WINTER_LIVE_CHAT=str(CHAT),

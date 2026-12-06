@@ -2,14 +2,24 @@
 
 import asyncio
 from collections import OrderedDict, deque
+from datetime import datetime, timedelta, timezone
 from hashlib import blake2s
 import logging
 import os
 from pathlib import Path, PurePosixPath
+import re
 import time
+
+from aiogram.exceptions import TelegramAPIError
+from aiogram.types import BufferedInputFile
 
 MEMORY_LOG = logging.getLogger("runtime.memory")
 ERROR_LOG = logging.getLogger("runtime.errors")
+_PROJECT_DIR = Path(__file__).resolve().parent
+_ERROR_MSK = timezone(timedelta(hours=3))
+_TOKEN_TEXT = re.compile(r'(?<![\w])\d{5,}:[A-Za-z0-9_-]{16,}')
+_URL_TEXT = re.compile(r'\b\w[\w+.-]*://[^\s<>"\']+', re.I)
+_PRIVATE_TEXT = re.compile(r'\b(?:init[\s_-]?data|authorization|(?:set-)?cookie|password|secret|token|api[\s_-]?key|access[\s_-]?token|refresh[\s_-]?token)\b', re.I)
 
 
 def _read(path):
@@ -226,8 +236,67 @@ def memory_log_interval(raw):
     return 60
 
 
+def _error_frames(error):
+    """Collect bounded frame labels without storing source lines or local values."""
+    head, tail, total = [], deque(maxlen=28), 0
+    origin = None
+    frame = error.__traceback__
+    while frame is not None:
+        code = frame.tb_frame.f_code
+        path = Path(code.co_filename)
+        label = path.name
+        if path.is_absolute() and path.is_relative_to(_PROJECT_DIR):
+            relative = path.relative_to(_PROJECT_DIR)
+            if not {'.venv', 'venv', 'site-packages'}.intersection(relative.parts):
+                label = relative.as_posix()
+                if code.co_name.isidentifier():
+                    origin = code.co_name
+        info = f'{label[:180]}:{frame.tb_lineno} · {code.co_name[:100]}'
+        if total < 8:
+            head.append(info)
+        tail.append(info)
+        total += 1
+        frame = frame.tb_next
+    if total <= len(tail):
+        visible = list(tail)
+    elif total <= len(head) + len(tail):
+        visible = head[:total - len(tail)] + list(tail)
+    else:
+        visible = head + [f'… пропущено кадров: {total - len(head) - len(tail)} …'] + list(tail)
+    return visible, list(tail)[-4:], origin
+
+
+def _error_detail(error, bot_token):
+    # Arbitrary exception text can contain update bodies, DB rows, or raw user input.
+    # Relay only an API description or a system error reason, never the method payload.
+    if isinstance(error, TelegramAPIError):
+        operation = type(error.method).__name__
+        detail = error.message
+        lines = [f'Метод Telegram: {operation}']
+        label = 'Ответ Telegram'
+    elif isinstance(error, OSError) and isinstance(error.strerror, str):
+        detail, lines, label = error.strerror, [], 'Системная причина'
+    elif isinstance(error, ConnectionResetError):
+        return ['Причина: соединение было сброшено.']
+    else:
+        return ['Текст ошибки не приложен: в нём могут быть данные запроса.']
+    if isinstance(detail, str) and detail:
+        if len(detail) > 4096:
+            detail = '[скрыто: слишком длинный ответ]'
+        elif _PRIVATE_TEXT.search(detail):
+            detail = '[скрыто: возможны секреты или данные авторизации]'
+        else:
+            if isinstance(bot_token, str) and bot_token:
+                detail = detail.replace(bot_token, '[скрыто]')
+            detail = _TOKEN_TEXT.sub('[скрыто]', detail)
+            detail = _URL_TEXT.sub('[ссылка скрыта]', detail)
+            detail = ' '.join(detail.split())[:1000]
+        lines.append(f'{label}: {detail}')
+    return lines
+
+
 class ErrorNotifier:
-    """Keep only small strings in a bounded queue; never store an update or traceback."""
+    """Queue bounded, redacted reports; do not retain updates or traceback objects."""
 
     def __init__(self, bot, owner_id, *, enabled=True, clock=time.monotonic):
         self.bot = bot
@@ -240,14 +309,11 @@ class ErrorNotifier:
         self.suppressed = 0
 
     def report(self, source, error):
-        frames = deque(maxlen=4)
-        frame = error.__traceback__
-        while frame is not None:
-            code = frame.tb_frame.f_code
-            frames.append(f"{Path(code.co_filename).name}:{frame.tb_lineno} · {code.co_name}")
-            frame = frame.tb_next
+        frames, signature, origin = _error_frames(error)
         error_type = type(error).__name__
-        key = blake2s("\n".join((source, error_type, *frames)).encode(), digest_size=5).hexdigest()
+        # Same IDs as the log-only notices: fingerprint the last four basename labels.
+        basename_labels = [entry.rsplit('/', 1)[-1] for entry in signature]
+        key = blake2s("\n".join((source, error_type, *basename_labels)).encode(), digest_size=5).hexdigest()
         ERROR_LOG.error("Unhandled error [%s] %s", key, source,
                         exc_info=(type(error), error, error.__traceback__))
         if not self.enabled:
@@ -260,14 +326,27 @@ class ErrorNotifier:
         self.recent.move_to_end(key)
         if len(self.recent) > 128:
             self.recent.popitem(last=False)
-        # Do not forward str(error), locals, source lines, headers or user data.
-        text = "\n".join((f"⚠️ Ошибка Гнида-бота · {key}", source, error_type, *frames,
-                          "Подробности — в логах BotHost по этому коду."))
-        self.queue.put_nowait(text)
+        stamp = datetime.now(_ERROR_MSK).strftime('%d.%m.%Y %H:%M:%S МСК')
+        name = re.sub(r'[^a-zA-Z0-9_-]', '_', origin or error_type)[:48]
+        caption = f'⚠️ Ошибка бота: {name}.txt\n{error_type} · {key}'
+        token = getattr(self.bot, 'token', None)
+        lines = [f'Ошибка Гнида-бота · {key}', f'Время: {stamp}', f'Источник: {source[:200]}',
+                 f'Тип: {error_type}', *_error_detail(error, token), '', 'Стек вызовов:', *(frames or ['(недоступен)'])]
+        seen = {id(error)}
+        previous = error
+        for _ in range(2):
+            cause = previous.__cause__ or (None if previous.__suppress_context__ else previous.__context__)
+            if cause is None or id(cause) in seen:
+                break
+            seen.add(id(cause))
+            cause_frames, _, _ = _error_frames(cause)
+            lines.extend(('', f'Связанная ошибка: {type(cause).__name__}', *_error_detail(cause, token), *cause_frames))
+            previous = cause
+        self.queue.put_nowait((f'{name}.txt', caption, '\n'.join(lines)))
 
     async def run(self):
         while True:
-            text = await self.queue.get()
+            name, caption, text = await self.queue.get()
             try:
                 delay = self.next_send - self.clock()
                 if delay > 0:
@@ -276,7 +355,8 @@ class ErrorNotifier:
                 if self.suppressed:
                     text += f"\nПовторных/лишних уведомлений пропущено: {self.suppressed}."
                     self.suppressed = 0
-                await asyncio.wait_for(self.bot.send_message(self.owner_id, text, parse_mode=None), timeout=10)
+                document = BufferedInputFile(text.encode('utf-8', errors='replace'), filename=name)
+                await asyncio.wait_for(self.bot.send_document(self.owner_id, document, caption=caption, parse_mode=None), timeout=10)
             except Exception as error:
                 # A blocked DM or broken Telegram connection must not recurse.
                 ERROR_LOG.warning("Private error notification not delivered (%s)", type(error).__name__)

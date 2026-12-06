@@ -277,22 +277,26 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
         result = await self.database.transfer_slave(1, 10, 30, 10)
         self.assertEqual(result, "not_owned")
 
-    async def test_pirojok_cannot_receive_slaves(self):
+    async def test_pirojok_receives_slaves_under_normal_rules(self):
         await self.database.upsert_user(
             1, 40, "pirojoksostajem", "Пирожок с остаже́м"
         )
         outcome, _ = await self.database.transfer_after_loss(1, 20, 40)
-        self.assertEqual(outcome, "pirojok_cannot_own")
-        self.assertIsNone(await self.database.get_owner(1, 20))
+        self.assertEqual(outcome, "enslaved")
+        self.assertEqual((await self.database.get_owner(1,20))['owner_id'],40)
         self.assertEqual(
             await self.database.force_enslave(1, 20, 40),
-            "pirojok_cannot_own",
+            "enslaved",
         )
         await self.database.force_enslave(1, 30, 10)
         self.assertEqual(
             await self.database.transfer_slave(1, 10, 30, 40),
-            "pirojok_cannot_own",
+            "transferred",
         )
+        self.assertEqual((await self.database.get_owner(1,30))['owner_id'],40)
+        await self.database.force_enslave(1,40,10)
+        await self.database.force_enslave(1,30,10)
+        self.assertEqual(await self.database.transfer_slave(1,10,30,40),"recipient_is_slave")
 
     async def test_jug_hiding_has_five_minute_state_and_one_hour_cooldown(self):
         hidden_until = await self.database.start_jug_hiding(1, 20)

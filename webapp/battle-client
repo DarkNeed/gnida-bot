@@ -312,8 +312,10 @@ function fighterStatuses(side){
   if(f.blood_debt>0)items.push({id:'final:blood',name:'Кровный долг',icon:1,count:String(f.blood_debt),detail:'Реально полученный прямой урон. От 25% max HP усиливает «За всю семью». Самоурон не учитывается; максимум — собственный max HP.'});
   if(f.beast>0&&!side.board_summons)items.push({id:'final:beast',name:'Чучело хищника',icon:12,count:String(f.beast),detail:'Осталось действий жизни слуги. Родная атака вызывает один укус, поддержка готовит защиту. Пассивки и питомец повторно не запускаются.'});
   if(f.counter_until>(side.own_turns||0))items.push({id:'final:counter',name:'Контрстойка',icon:10,count:String(f.counter_until-(side.own_turns||0)),detail:'«Лунная дуга» превращена в «Луна уже за твоей спиной». Расход только при попадании; число — оставшиеся собственные действия.'});
-  for(const [id,name,icon,detail] of [['mana','Перенасыщение',5,'Перегрузка: +35% урона за заряд. При трёх зарядах весь урон дополнительно ×1,5, вместе с Эхом и Потоком.'],['faith','Вера',11,'Кара: +20% урона за заряд; Страшный суд: +40%.'],['souls','Души',12,'Жатва душ: +30% урона за душу.'],['beast','Зверство',4,'+10% своего и входящего урона за заряд.'],['retribution','Воздаяние',6,'Кара Паладина: +15% урона за заряд.']]){
-    if(rpg[id]>0)items.push({id:'rpg:'+id,name,icon,count:rpg[id]+'/3',detail:detail+' Это заряды, не длительность.'});
+  for(const [id,name,icon,detail] of [['mana','Перенасыщение',5,'Перегрузка: +35% урона за заряд. При трёх зарядах весь урон дополнительно ×1,5, вместе с Эхом и Потоком.'],['faith','Вера',11,'Кара: +20% урона за заряд; Страшный суд: +40%.'],['souls','Души',12,'Жатва душ: +30% урона за душу. Душу дают первый призыв скелета, удар нежити с уроном или два своих магических каста с уроном. Жатва не засчитывается.'],['beast','Зверство',4,'+10% своего и входящего урона за заряд.'],['retribution','Воздаяние',6,'Кара Паладина: +15% урона за заряд.']]){
+    const partial=id==='souls'&&rpg.soul_fragments>0;
+    if(rpg[id]>0||partial)items.push({id:'rpg:'+id,name,icon,count:(rpg[id]||0)+'/3',
+      detail:detail+(partial?' До следующей души осталось одно своё заклинание с уроном.':'')+' Это заряды, не длительность.'});
   }
   if(rpg.weapon_open)items.push({id:'rpg:weapon',name:'Оружие раскрыто',icon:10,count:'1',detail:'Тяжёлый разрез сильнее, дороже и пробивает защиту. Возврат крови слабее, чем в сложенной форме.'});
   if(rpg.visceral_ready&&(side.own_turns||0)<rpg.visceral_until)items.push({id:'rpg:visceral',name:'Висцеральная атака готова',icon:14,count:String(rpg.visceral_until-(side.own_turns||0)),detail:'Открытие после прерывания. '+(side.archclass_id==='hunter_moon'&&side.level>=18?'Полный промах сохраняет окно до его истечения.':'Расходуется при попытке висцеральной атаки.')+' Число — оставшиеся собственные действия.'});
@@ -441,16 +443,18 @@ const arenaIcons={
 };
 function arenaIcon(key){return '<svg class="arena-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+arenaIcons[key]+'</svg>';}
 function arenaButton(label,cmd,icon,cls='',disabled=false){return button(arenaIcon(icon)+'<span>'+esc(label)+'</span>',cmd,'arena-ui-button '+cls,disabled);}
-function avatarMarkup(identity){
+function avatarMarkup(identity,frame=identity.frame){
   const name=identity.name||identity.username||'Игрок';
   const words=name.trim().split(/\s+/).slice(0,2);
   const initials=words.map(word=>Array.from(word)[0]||'').join('').toLocaleUpperCase()||'?';
-  return '<span class="arena-tg-avatar" aria-hidden="true"'+(identity.photo?' data-arena-avatar="'+esc(identity.photo)+'"':'')+'>'+esc(initials)+'</span>';
+  const avatar='<span class="arena-tg-avatar" aria-hidden="true"'+(identity.photo?' data-arena-avatar="'+esc(identity.photo)+'"':'')+'>'+esc(initials)+'</span>';
+  return frame?.art?'<span class="arena-avatar-framed">'+avatar+'<img class="arena-avatar-frame" src="'+esc(frame.art)+'" alt="" aria-hidden="true"></span>':avatar;
 }
 function arenaAccount(data){
   const identity=data.identity;if(!identity)return '';
-  return '<div class="arena-account">'+avatarMarkup(identity)+'<div class="arena-account-text"><strong title="'+esc(identity.name)+'">'+esc(identity.name)+'</strong>'+
-    (identity.username?'<small>@'+esc(identity.username)+'</small>':'')+titleTag(activeArenaCosmetics(data).title)+'</div></div>';
+  const looks=activeArenaCosmetics(data);
+  return '<div class="arena-account">'+avatarMarkup(identity,looks.frame)+'<div class="arena-account-text"><strong title="'+esc(identity.name)+'">'+esc(identity.name)+'</strong>'+
+    (identity.username?'<small>@'+esc(identity.username)+'</small>':'')+titleTag(looks.title)+'</div></div>';
 }
 function combatIdentity(identity,name,dot){
   if(!identity)return dot+esc(name);
@@ -649,7 +653,7 @@ function battleScreen(data,{vitals,casts}={}){
     enemySprite=enemySprite.replace(/^<([a-z]+) /, '<$1 data-battle-target="'+far+'" role="button" tabindex="0" aria-label="Выбрать цель: '+esc(b.name)+'" ');
   }
   app.innerHTML='<section class="battle">'+top("Арена",data.state.mirror_token?'ЗЕРКАЛО · '+((data.state.mirror_boss??data.floor===5)?'БОСС'+(data.state.mirror_floor_length?' · ЭТАЖ '+data.floor+' / 10':''):'ЭТАЖ '+data.floor+' / '+(data.state.mirror_layout===2?10:5)):data.mode==="wasteland"?"ПУСТОШЬ · ЭТАЖ "+data.floor:"ГНИДА · ПОШАГОВЫЕ БОИ",'<span class="pill">'+(demo?"ДЕМО":data.stake?data.stake+" ₣":data.ranked?"РЕЙТИНГ":"БЕЗ СТАВКИ")+'</span>')+
-    '<div class="field">'+hud(b,far,!data.state.finished&&data.state.action_queue)+'<div class="podium enemy"></div>'+enemySprite+'<div class="podium player"></div>'+fighterImage(a,"sprite player","sprite-"+near)+hud(a,near,!data.state.finished&&data.state.action_queue)+'<div class="status-row enemy" id="statuses-'+far+'" aria-label="Эффекты противника"></div><div class="status-row player" id="statuses-'+near+'" aria-label="Эффекты твоего бойца"></div></div><div class="turnbanner" id="turn"></div><div class="turn-timer" id="turn-timer" role="timer" hidden></div><section class="panel" id="panel" aria-live="polite"></section><footer class="foot"><span id="round">ХОД '+data.state.turn+'</span>'+(data.state.mirror_token&&data.actor_id===data.state.sides.a.controller_id?button("К забегу","mirror:"+data.state.mirror_token,"small"):"")+button("В меню","menu","small")+'</footer></section>';
+    '<div class="field">'+hud(b,far,!data.state.finished&&data.state.action_queue)+'<div class="podium enemy"></div>'+enemySprite+'<div class="podium player"></div>'+fighterImage(a,"sprite player","sprite-"+near)+scenePropMarkup(a.scene_prop,'player')+scenePropMarkup(b.scene_prop,'enemy')+hud(a,near,!data.state.finished&&data.state.action_queue)+'<div class="status-row enemy" id="statuses-'+far+'" aria-label="Эффекты противника"></div><div class="status-row player" id="statuses-'+near+'" aria-label="Эффекты твоего бойца"></div></div><div class="turnbanner" id="turn"></div><div class="turn-timer" id="turn-timer" role="timer" hidden></div><section class="panel" id="panel" aria-live="polite"></section><footer class="foot"><span id="round">ХОД '+data.state.turn+'</span>'+(data.state.mirror_token&&data.actor_id===data.state.sides.a.controller_id?button("К забегу","mirror:"+data.state.mirror_token,"small"):"")+button("В меню","menu","small")+'</footer></section>';
   const field=app.querySelector('.battle .field');
   window.ArenaHats?.mount(field);
   mountArenaAvatars();
@@ -907,8 +911,8 @@ async function mirrorAction(action,value=''){
   }catch(error){toast(error.message);try{mirrorScreen(await api('/api/mirror/'+mirrorRun.token));}catch{mirrorScreen(mirrorRun);}}
   finally{busy=false;}
 }
-function arenaProfilePortrait(p,frame){
-  return '<div class="arena-profile-avatar'+(frame?' framed':'')+'">'+fighterImage(p,'arena-fighter-portrait')+cosmeticOverlay(frame)+'</div>';
+function arenaProfilePortrait(p,prop){
+  return '<div class="arena-profile-avatar">'+fighterImage(p,'arena-fighter-portrait')+scenePropMarkup(prop)+'</div>';
 }
 function arenaFightAction(data){
   const battle=data.active?.find(b=>b.status==='active');
@@ -926,24 +930,24 @@ function profileCard(p,title){
   const dose=p.pharmacy_boost, remaining=dose?Math.max(0,Math.ceil((dose.until*1000-Date.now())/60000)):0;
   const status=remaining?'<p class="note"><b>💊 '+esc(dose.name)+'</b> · '+esc(dose.quality)+'%<br>'+esc(dose.label)+' +'+esc(dose.percent)+'% · '+(remaining>=60?Math.floor(remaining/60)+' ч '+remaining%60+' мин':remaining+' мин')+'</p>':'';
   const cosmetics=p.personal?activeArenaCosmetics(menu):{};
-  return '<div class="card arena-profile-card"><div class="profile">'+arenaProfilePortrait(p,cosmetics.frame)+'<div class="arena-profile-text"><div class="eyebrow">'+title+'</div><h2>'+esc(p.name||p.class_name)+'</h2><div class="muted">'+esc(p.class_name)+' · уровень '+p.level+'</div><div class="xp"><div class="barline"><span>ОПЫТ</span><span>'+(maxed?'МАКСИМУМ · 20':progress[1]+' / '+progress[2]+' XP')+'</span></div><div class="bar"><i style="width:'+(maxed?100:100*progress[1]/progress[2])+'%"></i></div></div></div></div>'+catchup+status+'<div class="arena-profile-actions">'+arenaFightAction(menu)+arenaButton('Класс и навыки','profile:'+p.user_id,'book')+arenaButton('Снаряжение','equipment','shield')+'</div></div>';
+  return '<div class="card arena-profile-card"><div class="profile">'+arenaProfilePortrait(p,cosmetics.prop)+'<div class="arena-profile-text"><div class="eyebrow">'+title+'</div><h2>'+esc(p.name||p.class_name)+'</h2><div class="muted">'+esc(p.class_name)+' · уровень '+p.level+'</div><div class="xp"><div class="barline"><span>ОПЫТ</span><span>'+(maxed?'МАКСИМУМ · 20':progress[1]+' / '+progress[2]+' XP')+'</span></div><div class="bar"><i style="width:'+(maxed?100:100*progress[1]/progress[2])+'%"></i></div></div></div></div>'+catchup+status+'<div class="arena-profile-actions">'+arenaFightAction(menu)+arenaButton('Класс и навыки','profile:'+p.user_id,'book')+arenaButton('Снаряжение','equipment','shield')+'</div></div>';
 }
 function activeArenaCosmetics(data){
   return Object.fromEntries((data?.cosmetics||[]).filter(i=>i.owned&&i.equipped).map(i=>[i.slot,i]));
 }
-function cosmeticOverlay(frame){
-  return frame?.art?'<img class="arena-cosmetic-overlay" src="'+esc(frame.art)+'" alt="" aria-hidden="true">':'';
+function scenePropMarkup(prop,side=''){
+  return prop?.art?'<img class="arena-scene-prop '+side+'" src="'+esc(prop.art)+'" alt="" aria-hidden="true">':'';
 }
 function titleTag(title){
   return title?.name?'<span class="arena-title-tag">'+esc(title.name)+'</span>':'';
 }
 function arenaWardrobe(data){
   const selected=activeArenaCosmetics(data),p=data.personal;
-  return '<section class="card arena-wardrobe"><header><div class="eyebrow">КОЛЛЕКЦИЯ АККАУНТА</div><h2>Облик</h2><p class="muted">Титул, рамка и головной убор выбираются отдельно и не влияют на бой.</p></header>'+
-    (p?'<div class="arena-wardrobe-preview">'+arenaProfilePortrait(p,selected.frame)+'<div class="arena-profile-text"><strong>'+esc(p.name||p.class_name)+'</strong>'+titleTag(selected.title)+'</div></div>':'')+
+  return '<section class="card arena-wardrobe"><header><div class="eyebrow">КОЛЛЕКЦИЯ АККАУНТА</div><h2>Облик</h2><p class="muted">Рамка надевается на аватарку. Титулы, головные уборы и украшения поля выбираются отдельно и не влияют на бой.</p></header>'+
+    (p?'<div class="arena-wardrobe-preview">'+arenaProfilePortrait(p,selected.prop)+'<div class="arena-account">'+(data.identity?avatarMarkup(data.identity,selected.frame):'')+'<div class="arena-profile-text"><strong>'+esc(p.name||p.class_name)+'</strong>'+titleTag(selected.title)+'</div></div></div>':'')+
     '<div class="arena-wardrobe-actions">'+(p?.can_edit_sprite?arenaButton('Свой спрайт','appearance','paint'):'')+
     (p?.hat?arenaButton('Подогнать шапку','hatfit','paint'):'')+'</div>'+
-    [['title','Титулы'],['frame','Рамки'],['hat','Головные уборы']].map(([slot,name])=>{
+    [['title','Титулы'],['frame','Рамки аватарки'],['hat','Головные уборы'],['prop','Украшения поля']].map(([slot,name])=>{
       const items=(data.cosmetics||[]).filter(i=>i.slot===slot);
       return '<section class="arena-wardrobe-group"><h3>'+name+'</h3>'+items.map(i=>
         '<div class="arena-cosmetic-item'+(i.equipped?' is-equipped':'')+'">'+
@@ -1114,6 +1118,16 @@ function arenaLeaderboardBody(data){
     (data.entries.map(row=>'<div class="card"><b>#'+row.place+' · '+esc(row.name)+'</b><p>'+row.rating+' очков · '+row.wins+' побед / '+row.losses+' поражений / '+row.draws+' ничьих</p>'+(row.title?'<span class="pill">'+esc(row.title)+'</span>':'')+'</div>').join('')||'<div class="note">Пока никто не завершил пять учтённых боёв.</div>')+
     '<div class="stack">'+nav.join('')+'</div><p class="muted">Страница '+(data.page+1)+'/'+data.pages+'</p><div class="note">Вызов: <b>/рейт @участник</b> или ответом <b>/рейт</b>. Обычные бои и ставки рейтинг не меняют. Старт — 1000; победа над сильным соперником ценнее. Пять учтённых боёв для места в топе. Одна встреча пары за 24 часа и до 10 учтённых боёв в сутки (МСК), общие для всех персонажей. Сдача — поражение; три пропуска подряд — поражение. За соперника без действий победитель не получает очков. Каждый месяц новый сезон; титулы тройки лидеров сохраняются в архиве, не дают боевых бонусов или предметов.</div>';
 }
+const rankingRequests=new WeakSet();
+async function loadArenaRanking(snapshot){
+  if(!snapshot||rankingRequests.has(snapshot))return;
+  rankingRequests.add(snapshot);
+  try{
+    snapshot.leaderboard=await api('/api/leaderboard/'+snapshot.chat_id);
+  }catch(error){snapshot.leaderboardError=error.message;}
+  finally{rankingRequests.delete(snapshot);}
+  if(menu===snapshot&&page==='rankings')menuScreen(snapshot);
+}
 function gearSaleNote(gear){return Number.isInteger(gear?.sell_percent)?gear.sell_percent+'% оценочной стоимости +0':'по цене в карточке';}
 function merchantGear(data,selling=false){
   if(!selling)return '<div class="card"><h2>Снаряжение — в гильдии</h2><p>Покупка доступна в лавке по рангу охотника. Продажа остаётся здесь.</p>'+button('В лавку гильдии','guildgear','primary')+'</div>';
@@ -1159,7 +1173,9 @@ function menuScreen(data){
       (p?arenaButton('В Пустошь','waste:'+p.user_id,'mountain','primary')+arenaButton('Зеркальная Пустошь','mirrorstart:p:'+p.user_id,'mirror','',(data.mirror_runs||[]).some(r=>r.status==='active')):'')+
       arenaButton('Заказы гильдии','guild','shield')+'</div></section><div class="note">Вызови участника на дуэль через <b>/бой</b> или <b>/рейт</b>.</div>';
   }
-  else if(page==='rankings')body+=arenaLeaderboardBody(data.leaderboard);
+  else if(page==='rankings')body+=data.leaderboard?arenaLeaderboardBody(data.leaderboard):
+    data.leaderboardError?'<div class="note">'+esc(data.leaderboardError)+'</div>'+button('Повторить','retryrank','small'):
+      '<p class="note" role="status">Загружаем рейтинг…</p>';
   else if(page==="personal")body+=profileCard(data.personal,"ЛИЧНЫЙ ПЕРСОНАЖ")+
     '<details class="arena-lobby-more arena-character-switch"><summary>Сменить персонажа</summary>'+charactersBody(data)+'</details>';
   else if(page==="raids"){
@@ -1264,6 +1280,7 @@ function menuScreen(data){
   window.ArenaHats?.mount(app);
   audio.refresh();
   if(page==='appearance')syncSpritePreview();
+  if(page==='rankings'&&!data.leaderboard&&!data.leaderboardError)void loadArenaRanking(data);
 }
 async function openMenu(){
   window.ArenaQTEWatch?.close();
@@ -1271,7 +1288,11 @@ async function openMenu(){
   raidCurrent=null;closeRaidDetails();
   closeEffect();statusViews=null;
   if(!chat)return;lastSeq=0;current=null;token="";
-  try{menuScreen(await api("/api/menu/"+chat));}catch(error){toast(error.message);}
+  try{menuScreen(await arenaMenuRequest("/api/menu/"+chat));}catch(error){toast(error.message);}
+}
+async function arenaMenuRequest(path,body){
+  app.dataset.arenaRequest='1';
+  try{return await api(path,body);}finally{delete app.dataset.arenaRequest;}
 }
 async function openHoldings(selectedChat=chat){
   window.ArenaQTEWatch?.close();
@@ -1317,10 +1338,11 @@ async function menuAction(action,extra={}){
   if(demo){toast('Демо: покупки и изменения не сохраняются.');menuScreen(menu);return;}
   if(busy)return;busy=true;
   try{
-    const response=await api("/api/menu/"+chat,{action,character_slot:characterSlot(),...extra});
+    const response=await arenaMenuRequest("/api/menu/"+chat,{action,character_slot:characterSlot(),...extra});
     if(response.mirror){mirrorAbandonConfirm=false;mirrorScreen(response.mirror);}
     else if(response.raid){raidScreen(response.raid);}
-    else if(response.token){token=response.token;current=null;lastSeq=0;battleScreen(await api("/api/battle/"+token));}
+    else if(response.token){token=response.token;current=null;lastSeq=0;battleScreen(response.battle||await api("/api/battle/"+token));}
+    else if(response.appearance){menu.cosmetics=response.appearance.cosmetics;menu.personal.hat=response.appearance.hat;toast(response.notice);menuScreen(menu);}
     else{toast(({crafted:"Создано.",low_level:"Недостаточный уровень.",not_enough_material:"Не хватает сырья.",no_candy:"Нет конфет.",given:"Конфета выдана.",created:"Создано.",granted:"Выдано.",invalid_definition:"Некорректное описание.",exists:"Такой ID уже есть."})[response.notice]||response.notice);menuScreen(response.menu);}
     return true;
   }catch(error){toast(error.message);return false;}finally{busy=false;}
@@ -1385,7 +1407,7 @@ app.addEventListener("click",async event=>{
   if(cmd==='cosmetic'){
     const [slot,cosmetic_id='']=arg.split(':');
     if(demo){toast('Для выбора награды открой арену через тестовый сервер или бота.');return;}
-    await menuAction('cosmetic',{slot,cosmetic_id});return;
+    await menuAction('cosmetic',{slot,cosmetic_id,compact:true});return;
   }
   if(cmd==="menu"||cmd==="refresh"){closeEffect();statusViews=null;closeStats();if(demo){if(cmd==='menu')page='personal';startDemoMenu();return;}await openMenu();return;}
   if(cmd==='charactersbuy'){page='charactersPurchase';menuScreen(menu);return;}
@@ -1438,6 +1460,7 @@ app.addEventListener("click",async event=>{
     if(await menuAction(merchantTab==='sell'?'sell_gear':'buy_gear',{...payload,nonce:p.nonce,confirm:true})){merchantSelected='';merchantPending=null;menuScreen(menu);}return;
   }
   if(cmd==="tab"){page=arg;menuScreen(menu);return;}
+  if(cmd==='retryrank'){delete menu.leaderboardError;menuScreen(menu);return;}
   if(cmd==='rankpage'){
     if(demo){toast('Архив и другие страницы доступны в игре.');return;}
     const [season,number]=arg.split(':');
@@ -1760,7 +1783,7 @@ function raidPortrait(f,key,player=null,index=0,spriteTarget=null,compactEnemy=f
   const identity=player&&f.identity;
   const hud=compactEnemy?'<div class="raid-hud encounter-compact-hud" aria-label="'+esc(f.name)+'">'+dot+'<div class="encounter-hp-meter"><span class="encounter-hp-value" data-vital-label="hp-'+esc(key)+'">'+f.hp+' / '+f.stats.max_hp+'</span><div class="bar">'+vitalFill('hp-'+key,f.hp,f.stats.max_hp)+'</div></div><button type="button" data-raid="inspect:'+esc(key)+'" class="stat-button" aria-label="Подробности: '+esc(f.name)+'" title="'+esc(f.name)+'">ⓘ</button></div>':'<div class="raid-hud"><div class="row"><strong'+(identity?' class="arena-combat-identity"':'')+' title="'+esc(f.name)+'">'+combatIdentity(identity,f.name,dot)+'</strong>'+raidButton('ⓘ','inspect:'+key,'stat-button')+'</div><div class="muted">'+esc(f.class_name)+' · Lv.'+f.level+'</div>'+raidBar(f.hp,f.stats.max_hp,'HP','hp-'+key)+(boss&&raidCurrent.boss_id!=='doofenshmirtz'?'':raidBar(f.resource,f.stats.resource_max,f.resource_name,'mp-'+key,'mana'))+(player?'<div class="raid-ready">'+(player.withdrawn?'Покинул рейд':f.hp<=0?'Боец повержен':player.deported_round===raidCurrent.data.round?'Вернётся в следующем раунде':player.ready?'✓ Готов':own?'Твой боец':'Выбирает навык')+'</div>':'')+'</div>';
   const seasonalHat=!player&&!f.winter_unit&&(key==='boss'||encounterBoss);
-  return '<article id="raid-fighter-'+esc(key)+'" class="raid-fighter '+(boss?'raid-enemy':'raid-ally slot-'+index)+(compactEnemy?' raid-compact-enemy':'')+(own?' raid-own':'')+(disabled?' defeated':'')+(player?.deported_round===raidCurrent.data.round?' raid-deported':'')+'">'+art+fighterImage(chaplainArt(f,key),'raid-sprite','',seasonalHat)+floatingStaff+'<div class="raid-ground"></div>'+(spriteTarget?'</button>':'</div>')+'<div class="raid-effects">'+effects+'</div>'+hud+'</article>';
+  return '<article id="raid-fighter-'+esc(key)+'" class="raid-fighter '+(boss?'raid-enemy':'raid-ally slot-'+index)+(compactEnemy?' raid-compact-enemy':'')+(own?' raid-own':'')+(disabled?' defeated':'')+(player?.deported_round===raidCurrent.data.round?' raid-deported':'')+'">'+art+fighterImage(chaplainArt(f,key),'raid-sprite','',seasonalHat)+floatingStaff+scenePropMarkup(f.scene_prop)+'<div class="raid-ground"></div>'+(spriteTarget?'</button>':'</div>')+'<div class="raid-effects">'+effects+'</div>'+hud+'</article>';
 }
 function encounterCanTarget(data=raidCurrent){
   const own=data?.data?.players?.[String(data.actor_id)];

@@ -21,7 +21,8 @@ const test='/live-queue-review?mode=cultist&patron=cultist_shub&qte=0';
   await img.evaluate(el=>el.decode());
   const initial=await page.locator('.raid-intent').innerText();
   assert.match(initial,/Гоблин[^\n]+Отпрыск/i);
-  assert.match(await brood.innerText(),/Защитник\s+30\/30 HP/);
+  const freshHealth=(await brood.innerText()).match(/Защитник\s+(\d+)\/\1 HP/);
+  assert(freshHealth&&Number(freshHealth[1])>30,'the defender spawns at full, rebalanced health');
   assert.equal(await page.locator('.raid-field .raid-ally').count(),1);
   const field=await page.locator('.raid-field').boundingBox(),bounds=await brood.boundingBox();
   assert(bounds.x>=field.x&&bounds.x+bounds.width<=field.x+field.width);
@@ -30,6 +31,7 @@ const test='/live-queue-review?mode=cultist&patron=cultist_shub&qte=0';
   await details.waitFor();
   assert.match(await details.innerText(),/30%/);
   await details.getByRole('button',{name:'Закрыть подробности'}).click();
+  await details.waitFor({state:'hidden'});
   assert.match(await brood.locator('.brood-stance image').getAttribute('href'),/brood_guard\.png$/);
   assert.match(await page.locator('[data-status-id="cult:fanaticism"] image').getAttribute('href'),/cult_fanaticism\.png$/);
   await page.evaluate(()=>{
@@ -44,12 +46,10 @@ const test='/live-queue-review?mode=cultist&patron=cultist_shub&qte=0';
   });
   const raidIntercept=()=>page.waitForResponse(r=>r.request().method()==='POST'&&r.url().includes('/api/raid/')
     &&r.request().postDataJSON().action==='intercept');
-  let intercepted=raidIntercept();
-  await page.getByRole('button',{name:/Взять удар на себя/}).click();
-  assert.deepEqual((await (await intercepted).json()).data.enemy_intents.e1.targets,['10']);
-  intercepted=raidIntercept();
-  await page.getByRole('button',{name:'Отменить перехват'}).click();
-  assert.match((await (await intercepted).json()).data.enemy_intents.e1.targets[0],/^brood:10:/);
+  let [intercepted]=await Promise.all([raidIntercept(),page.getByRole('button',{name:/Взять удар на себя/}).tap()]);
+  assert.deepEqual((await intercepted.json()).data.enemy_intents.e1.targets,['10']);
+  [intercepted]=await Promise.all([raidIntercept(),page.getByRole('button',{name:'Отменить перехват'}).tap()]);
+  assert.match((await intercepted.json()).data.enemy_intents.e1.targets[0],/^brood:10:/);
   if(process.env.SUMMON_SCREENSHOT)await page.screenshot({path:process.env.SUMMON_SCREENSHOT,fullPage:true});
   const raidPost=skill=>page.waitForResponse(r=>r.request().method()==='POST'&&r.url().includes('/api/raid/')
     &&r.request().postDataJSON().skill===skill);

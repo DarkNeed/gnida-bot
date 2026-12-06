@@ -1,8 +1,10 @@
 import asyncio
+import json
 import sqlite3
 import unittest
 
 from arena_cosmetics import ArenaCosmeticsMixin
+from arena_winter_store import connect as connect_winter
 
 
 class CosmeticsTests(unittest.IsolatedAsyncioTestCase):
@@ -36,6 +38,24 @@ class CosmeticsTests(unittest.IsolatedAsyncioTestCase):
         self.store.connection.commit()
         await self.store.arena_cosmetic_equip(10,'title','mirror_clear')
         self.assertIn('mirror_clear',[i['id'] for i in await self.store.arena_cosmetics(10) if i['equipped']])
+
+    async def test_legacy_crate_moves_to_persistent_wardrobe_only_once(self):
+        conn=self.store.connection
+        conn.execute('CREATE TABLE arena_winter_wallets(season INTEGER,actor INTEGER,payload TEXT,PRIMARY KEY(season,actor))')
+        conn.executemany('INSERT INTO arena_winter_wallets VALUES(?,?,?)',[
+            (2026,10,json.dumps(dict(pack={'crate':1},cosmetic='crate'))),
+            (2026,11,json.dumps(dict(pack={'crate':1},cosmetic='trail'))),
+            (2027,11,json.dumps(dict(pack={},cosmetic=''))),
+        ])
+        conn.commit()
+        connect_winter(self.store)
+        for actor in (10,11):
+            crate=next(x for x in await self.store.arena_cosmetics(actor) if x['id']=='winter_crate')
+            self.assertTrue(crate['owned'])
+            self.assertEqual(crate['equipped'],actor==10)
+        await self.store.arena_cosmetic_equip(10,'prop','')
+        connect_winter(self.store)
+        self.assertNotIn(10,await self.store.arena_combat_cosmetics([10,11]))
 
     async def test_hat_fit_is_per_character_and_sprite_and_can_be_reset(self):
         self.store._character_require_locked=lambda actor,slot:slot

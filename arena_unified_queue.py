@@ -66,6 +66,13 @@ def cast_team(data):
     return lambda key: 'enemy' if key in enemies else 'party'
 
 
+def _summon_target(fighters, team, owner, preferred):
+    foes = [key for key, fighter in fighters.items() if team(key) != team(owner)
+            and fighter['hp'] > 0 and not fighter.get('is_summon')
+            and (not fighter.get('nzd_ritual') or fighter.get('nzd_ritual_complete'))]
+    return preferred if preferred in foes else next(iter(foes), None)
+
+
 def _plan(data, skills):
     from arena_engine import effective_skill
     if data.get('nazarick_run_id'):
@@ -82,7 +89,10 @@ def _plan(data, skills):
     q['pending'] = [e for e in q['pending'] if not summons.is_key(e['actor']) or
                     e['actor'] in brood and summons.action_skill(brood[e['actor']][2])]
     busy = {e['actor'] for e in q['pending'] + q['group']}
-    for key in _enemy_ids(data):
+    enemies = _enemy_ids(data)
+    claimed = {e['intent'].get('original_target', e['target']) for e in q['pending'] + q['group']
+               if e['actor'] in enemies and 'intent' in e}
+    for key in enemies:
         if key in busy or fighters[key]['hp'] <= 0 or not humans(data):
             continue
         if 'sides' in data:
@@ -90,7 +100,7 @@ def _plan(data, skills):
             target = 'a' if key == 'b' else 'b'
             sid = choose_skill(dict(pair(fighters[key], fighters[target]), active_side='a'), 'a', skills)
             if sid in skills and skills[sid].hostile:
-                target = summons.choose_target(data, target, fighters[key].get('own_turns', 0))
+                target = summons.choose_target(brood, target, fighters[key].get('own_turns', 0), claimed)
             intent = dict(kind='attack', skill=sid, targets=[target])
         else:
             intent = deepcopy((data.get('enemy_intents') or {'boss': data['intent']}).get(key, {}))
@@ -99,7 +109,7 @@ def _plan(data, skills):
             if (data.get('kind') == 'encounter' and not fighters[key].get('nzd_guardian')
                     and not intent.get('area') and not intent.get('interceptor')
                     and len(intent.get('targets', [])) == 1 and sid in skills and skills[sid].hostile):
-                target = summons.choose_target(data, target, fighters[key].get('own_turns', 0))
+                target = summons.choose_target(brood, target, fighters[key].get('own_turns', 0), claimed)
                 intent['targets'] = [target]
                 data['enemy_intents'][key] = intent
         skill = effective_skill(pair(fighters[key], fighters[target]), 'a', sid, skills) if sid in skills else None
@@ -108,17 +118,14 @@ def _plan(data, skills):
         event = schedule(q, key, sid, target, duration(fighters[key], skill or utility))
         consume_whisper(fighters[key])
         event['intent'] = intent
+        if summons.is_key(target):
+            claimed.add(target)
     team = cast_team(data)
     for key, (owner, _, unit) in brood.items():
         if key in busy or not (attack := summons.action_skill(unit)):
             continue
-        foes = [k for k, f in fighters.items() if team(k) != team(owner) and f['hp'] > 0
-                and not f.get('is_summon') and (not f.get('nzd_ritual') or f.get('nzd_ritual_complete'))]
-        if foes:
-            # Follow the owner's most recent hostile target if it is still alive.
-            target = unit.get('prey')
-            if target not in foes:
-                target = foes[0]
+        # Follow the owner's most recent hostile target if it is still alive.
+        if target := _summon_target(fighters, team, owner, unit.get('prey')):
             schedule(q, key, attack.skill_id, target, duration(unit, attack))
             consume_whisper(unit)
 
@@ -395,11 +402,12 @@ def _settle_group(data, skills, rng):
     for event in completed:
         key = event['actor']
         if summons.is_key(key):
-            entry, target = summons.units(data).get(key), fighters.get(event['target'])
-            if entry and (attack := summons.action_skill(entry[2])) and target and target['hp'] > 0:
-                ev = summons.strike(entry[2], target, rng)
+            entry = summons.units(data).get(key)
+            if entry and (attack := summons.action_skill(entry[2])) and (
+                    target := _summon_target(fighters, cast_team(data), entry[0], event['target'])):
+                ev = summons.strike(entry[2], fighters[target], rng)
                 summons.credit_soul(entry[1], entry[2], ev)
-                _log(data, key, event['target'], ev['text'], skill=attack.skill_id, skill_name=attack.name,
+                _log(data, key, target, ev['text'], skill=attack.skill_id, skill_name=attack.name,
                      damage=ev['damage'], damage_type=attack.damage_type, hit=ev['hit'], actor_name=entry[2]['name'])
             continue
         if key in _enemy_ids(data) and 'sides' not in data:

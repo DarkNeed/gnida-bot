@@ -2018,16 +2018,6 @@ class Database(MessageActivityMixin, LeaderboardsMixin, TransferBatchMixin, Depo
                 )
                 return finish("freed", winner_id)
             return finish("no_reward", loser_id)
-        winner = self.connection.execute(
-            "SELECT username FROM users WHERE chat_id=? AND user_id=?",
-            (chat_id, winner_id),
-        ).fetchone()
-        if (
-            winner
-            and winner["username"]
-            and winner["username"].casefold() == PIROJOK_USERNAME
-        ):
-            return finish("pirojok_cannot_own", loser_id)
         loser_owner = self.connection.execute(
             "SELECT owner_id FROM ownership WHERE chat_id=? AND slave_id=?",
             (chat_id, loser_id),
@@ -2119,12 +2109,6 @@ class Database(MessageActivityMixin, LeaderboardsMixin, TransferBatchMixin, Depo
             return "not_owned"
         if current_owner_id == new_owner_id:
             return "same_owner"
-        recipient = self.connection.execute(
-            "SELECT username FROM users WHERE chat_id=? AND user_id=?",
-            (chat_id, new_owner_id),
-        ).fetchone()
-        if recipient and recipient["username"] and recipient["username"].casefold() == PIROJOK_USERNAME:
-            return "pirojok_cannot_own"
         if self.connection.execute(
             "SELECT 1 FROM ownership WHERE chat_id=? AND slave_id=?", (chat_id, new_owner_id),
         ).fetchone():
@@ -2157,16 +2141,6 @@ class Database(MessageActivityMixin, LeaderboardsMixin, TransferBatchMixin, Depo
             return 'protected_slave'
         if slave_id == owner_id:
             return "self"
-        owner = self.connection.execute(
-            "SELECT username FROM users WHERE chat_id=? AND user_id=?",
-            (chat_id, owner_id),
-        ).fetchone()
-        if (
-            owner
-            and owner["username"]
-            and owner["username"].casefold() == PIROJOK_USERNAME
-        ):
-            return "pirojok_cannot_own"
         owner_is_slave = self.connection.execute(
             "SELECT 1 FROM ownership WHERE chat_id=? AND slave_id=?",
             (chat_id, owner_id),

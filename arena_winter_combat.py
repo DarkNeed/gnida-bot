@@ -23,6 +23,12 @@ HUNT_UNITS = ('dash','seeds','rot','puddle')
 # New skill IDs keep previously issued defense proofs and the boss retinue
 # on their original choreography, even when a fight survives a deployment.
 MOVES.update({f'hunt_{key}': MOVES[key] for key in HUNT_UNITS})
+# Versioned patterns avoid changing a QTE already issued on the old rules.
+REVISED_RHYTHMS = {
+    'roll': (3,3.8), 'hat': (3,3.65), 'final': (3,3.7),
+    'hunt_dash': (3,3.85), 'hunt_puddle': (4,4.0),
+}
+MOVES.update({key+'_v2': (*MOVES[key][:4],*rhythm) for key,rhythm in REVISED_RHYTHMS.items()})
 MOBS = {
     'dash': ('Шальной мандарин', 'Мелкий нарушитель', 42, 18, 11),
     'seeds': ('Мандарин с косточками', 'Цитрусовый артиллерист', 64, 17, 14),
@@ -82,19 +88,20 @@ def peel():
                 duration=999,name='Злая цедра',description='Прямой урон снижен на 42%.')
 
 
-def move_key(kind, hunt=False):
-    return 'hunt_'+kind if hunt and kind in HUNT_UNITS else kind
+def move_key(kind, hunt=False, revised=False):
+    key='hunt_'+kind if hunt and kind in HUNT_UNITS else kind
+    return key+'_v2' if revised and key in REVISED_RHYTHMS else key
 
 
-def enemy(base, key, uid, party=False, hard=False, *, hunt=False):
+def enemy(base, key, uid, party=False, hard=False, *, hunt=False, revised=False):
     boss = key == 'boss'
     name, role, hp, speed, power = (BOSS, PHASES[0], 265, 16, 24) if boss else MOBS[key]
     hp = round(hp * (1.63 if boss and party else 1.28 if party else 1))
     fighter = deepcopy(base)
     fighter.update(winter_unit=key, winter_role=role, name=name, hp=hp, resource=100,
                    mob_id='custom', enemy_id=uid, controller_id=0, is_boss=False, rp_sandbox=True,
-                   effects=[], passive_details=[], loadout=['winter_'+i for i in
-                       (('roll','juice','hat','final') if boss else (move_key(key,hunt),))],
+                   effects=[], passive_details=[], loadout=['winter_'+move_key(i,hunt,revised) for i in
+                       (('roll','juice','hat','final') if boss else (key,))],
                    cooldowns={}, mechanics={}, used_skills=[], own_turns=0, npc_tier=0)
     fighter['stats'] = {**base['stats'], 'max_hp':hp, 'resource_max':100, 'speed':speed,
                         'physical_attack':power, 'magic_attack':power,
@@ -156,7 +163,7 @@ def intents(data):
         target = players[(turn+(kind=='hat')+shift) % len(players)]
         if kind == 'puddle':
             target = unit.get('winter_puddle_target',target)
-        move = move_key(kind,data['winter'].get('hunt_patterns',False))
+        move = move_key(kind,data['winter'].get('hunt_patterns',False),data['winter'].get('patterns_v2',False))
         text = MOVES[move][0]+(' · по всему отряду' if area and len(players)>1 else '')
         choices[key] = dict(kind='attack',skill='winter_'+move,targets=players if area else [target],text=text,area=area)
     data['enemy_intents'] = choices
@@ -250,6 +257,11 @@ def pattern(kind, i, x, y, angle):
             shot(bx,by,aim+(j-(n-1)/2)*gap,v,7,delay,2.15,weight,motif,color)
     def disc(cx,cy,r,delay,life,weight,color=orange):
         add(dict(type='circle',x=cx,y=cy,r=r,motif='winter_pulp'),delay,life,weight,color)
+    def growing_disc(cx,cy,r,delay,life,weight,color,group):
+        add(dict(type='circle',x=cx,y=cy,r=9,growTo=r,growSpeed=(r-9)/.54,
+                 motif='winter_drip',damageGroup=group),delay,life,weight,color)
+    def aimed(bx,by,tx,ty,v,r,delay,life,weight,motif,color,**extra):
+        shot(bx,by,math.atan2(ty-by,tx-bx),v,r,delay,life,weight,motif,color,**extra)
     if kind in ('roll','dash'):
         a=0 if sign>0 else math.pi
         shot(side,center,a,380 if kind=='roll' else 300,19 if kind=='roll' else 12,
@@ -306,11 +318,65 @@ def pattern(kind, i, x, y, angle):
         for j in range(6):
             a=gap+(j+1)*math.tau/7
             shot(360+math.cos(a)*55,160+math.sin(a)*55,a,345,7,.36,1.32,.16,'winter_juice',mint)
+    elif kind=='hunt_dash_v2':
+        gap=(2+i*2)%5
+        for j in range(5):
+            if j==gap:
+                continue
+            bx=side if j%2==0 else 720-side
+            a=0 if bx<360 else math.pi
+            shot(bx,24+68*j,a,550-17*j,17,(j%3)*.10,1.37,.30,'winter_fruit',orange)
+            shot(bx,24+68*j,a+sign*(j-2)*.065,480,7,.24+j*.075,1.28,.14)
+        for j,bx in enumerate((154,564)):
+            by=12 if (i+j)%2==0 else 308
+            aimed(bx,by,bx+sign*(76-152*j),320-by,490,12,.49+j*.17,.87,.23,'winter_fruit',orange)
+    elif kind=='hunt_puddle_v2':
+        for j in range(6):
+            cx=43+125*j+sign*(17 if j%2==0 else -13)
+            cy=(40,158,280)[(j+2*i)%3]
+            growing_disc(cx,cy,70,.06+(j%3)*.18,1.20,.22,mint,'drizzle:'+str(j%2))
+        growing_disc(max(18,min(702,x)),max(18,min(302,y)),76,.22,1.26,.37,mint,'drip_aim')
+        growing_disc(360+sign*135,160,61,.64,1.02,.18,mint,'drizzle:0')
+    elif kind=='roll_v2':
+        gap=(i*2+1)%5
+        for j in range(5):
+            if j==gap:
+                continue
+            lane=28+j*66
+            for n,bx in enumerate((side,720-side)):
+                a=0 if bx<360 else math.pi
+                shot(bx,lane,a,525-22*n,15 if n else 20,(j%2)*.105+n*.32,1.45,.27,
+                     'winter_fruit',orange,damageGroup='rush:'+str(j))
+        for j,bx in enumerate((107,275,445,613)):
+            by=12 if (i+j)%2==0 else 308
+            aimed(bx,by,bx+sign*(126 if j%2==0 else -126),320-by,505,13,.18+j*.09,1,.20,'winter_fruit',orange)
+    elif kind=='hat_v2':
+        wiggle=48*math.sin(angle)
+        for j,(bx,by) in enumerate(((side,46),(720-side,274))):
+            twist=sign*(1-2*j)
+            aimed(bx,by,max(18,min(702,x+wiggle*twist)),max(18,min(302,y+twist*35)),
+                  512-29*j,16,j*.24,1.53,.39,'winter_hat','#ff7271',turn=.37*twist,waveA=19*twist,waveF=5.1)
+        by=12 if sign>0 else 308
+        fan(360+wiggle*2,by,x,y,5,.16,430,.32,'winter_juice',.14,'#ffb194')
+        growing_disc(max(20,min(700,x-wiggle*.5)),max(18,min(302,y)),67,.61,1.03,.28,'#ff7271','hat_landing')
+    elif kind=='final_v2':
+        gap=angle+.35+i*.67
+        for j in range(10):
+            a=gap+(j+.5)*math.tau/10
+            leave=.43+j*.052
+            shot(360+math.cos(a)*86,160+math.sin(a)*86,a,0,9,0,leave,.18,'winter_slice',orange,
+                 orbit=True,cx=360,cy=160,orbitAngle=a,orbitSpeed=1.81*sign,orbitRadius=86,spiral=0)
+            b=a+1.81*sign*leave
+            shot(360+math.cos(b)*86,160+math.sin(b)*86,b+sign*math.pi/2,438,11,
+                 leave,1.45,.25,'winter_slice',orange)
+        add(dict(type='ring',x=360,y=160,r=23,speed=265,gap=gap,gapWidth=1.58,thickness=12),.86,1.43,.56,orange)
+        for j,(cx,cy) in enumerate(((32,27),(688,27),(688,293),(32,293))):
+            growing_disc(cx,cy,91,.31+((j+i)%3)*.15,1.16,.33,'#ff8b67','edge')
     return out
 
 
 def block_pattern(kind):
-    kind=kind.removeprefix('hunt_')
+    kind=kind.removeprefix('hunt_').removesuffix('_v2')
     if kind=='puddle':
         return [(2.25,0,'wave',.43)]
     n = {'roll':8,'juice':13,'hat':9,'final':16,'dash':7,'seeds':10,'rot':8}[kind]
@@ -345,7 +411,7 @@ def after_enemy_actions(data,released,guards,skills):
     living=[f for f in data['enemies'].values() if f['hp']>0 and f['winter_unit']!='puddle']
     for key, f in data['enemies'].items():
         if living and f['winter_unit']=='rot' and f['hp']<=0 and not data['winter'].get('hard'):
-            skill='winter_'+move_key('puddle',data['winter'].get('hunt_patterns',False))
+            skill='winter_'+move_key('puddle',data['winter'].get('hunt_patterns',False),data['winter'].get('patterns_v2',False))
             f.update(winter_unit='puddle',winter_role='Осталась после гибели',name='Подгнившая лужа',
                      hp=1,loadout=[skill],effects=[],cooldowns={},winter_puddle_target=str(data['winter']['actor']))
             f['stats']['max_hp']=1

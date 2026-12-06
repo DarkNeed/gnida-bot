@@ -122,6 +122,9 @@ async def battle_view(db, row: dict, actor: int) -> dict:
                 )
     if state:
         from arena_action_queue import direct_public_queue, cast_time
+        looks = await db.arena_combat_cosmetics(
+            (row['a_fighter'],row['b_fighter'],*owners) if show_identity else (row['a_fighter'],row['b_fighter'])
+        )
         for key, side in state["sides"].items():
             side["name"] = names.get(key + "_fighter", "Боец")
             if show_identity:
@@ -130,7 +133,11 @@ async def battle_view(db, row: dict, actor: int) -> dict:
                 if identity:
                     if actor not in owners:
                         identity.pop('photo')
+                    elif frame := looks.get(owner,{}).get('frame'):
+                        identity['frame'] = frame
                     side['identity'] = identity
+            if prop := looks.get(row[key+'_fighter'],{}).get('prop'):
+                side['scene_prop'] = prop
             cls = classes.get(side["class_id"], classes["ragamuffin"])
             if row["mode"] == "wasteland" and key == "b":
                 prefix = (
@@ -534,7 +541,6 @@ def create_arena_app(
         result=await menu_view(db,chat,actor)
         result['identity']=arena_identity(actor,await db.get_user(chat,actor),'menu',chat)
         result['characters']['payments_enabled']=pets_payments_enabled
-        result['leaderboard']=await db.arena_leaderboard(actor)
         result['winter_event']=winter_store.season() is not None
         if result['winter_event']:
             result['winter_url']='/winter-event?chat='+str(chat)
@@ -956,6 +962,9 @@ def create_arena_app(
         expected_slot=int_field(body,'character_slot',1)
         if action=='cosmetic':
             notice=await db.arena_cosmetic_equip(actor,body.get('slot'),body.get('cosmetic_id'))
+            if body.get('compact') is True:
+                return web.json_response(dict(notice=notice,appearance=dict(
+                    cosmetics=await db.arena_cosmetics(actor),hat=await db.arena_hat_view(actor))))
             return web.json_response(dict(notice=notice,menu=await app_menu(chat,actor)))
         if action=='hat_fit':
             if 'fit' not in body:raise ValueError('Не указана посадка шапки.')
@@ -998,7 +1007,7 @@ def create_arena_app(
             return web.json_response({"raid": await raid_view(db, row, actor)})
         if action in {"wasteland", "mirror_start"}:
             fighter = int_field(body, "fighter")
-            if fighter:
+            if fighter and fighter!=actor:
                 await require_member(bot, chat, fighter)
             personal = body.get("personal", True)
             if type(personal) is not bool:
@@ -1014,7 +1023,7 @@ def create_arena_app(
             row = await db.arena_wasteland(
                 chat, actor, fighter, str(body.get("previous", "")), personal,expected_slot=expected_slot
             )
-            return web.json_response({"token": row["token"]})
+            return web.json_response({"token": row["token"], "battle": await battle_view(db,row,actor)})
         if action in {"equipment","module_class","restore_class"}:
             raise ValueError("Боевые рабы и модули классов удалены.")
         if action == "equipment":

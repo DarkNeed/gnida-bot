@@ -46,7 +46,7 @@ FORMS = {
         "id": "cultist_shub_final", "name": "Тёмное дитя Чёрного Козла",
         "appearance": "Копытный клубок чёрных корней с ветвистыми рогами.",
         "passive": "Бессмертные корни",
-        "description": "Отпрыск появляется с 30 HP вместо 24. Минимальная задержка призыва после его гибели — 3 своих действия вместо 4; оставшаяся перезарядка не сбрасывается.",
+        "description": "Отпрыск получает ещё 6 HP. Минимальная задержка призыва после его гибели — 3 своих действия вместо 4; оставшаяся перезарядка не сбрасывается.",
     },
     "cultist_hastur": {
         "id": "cultist_hastur_final", "name": "Живая маска Каркозы",
@@ -115,7 +115,7 @@ def build_catalog(FighterClass, Skill, effect):
           "Нужны открытый вход и 2 фанатизма. На попадании закрывает пару врат и тратит заряды. Две волны выходят из разных врат.",
           branch="cultist_yog", tags=("cult_spend", "two_strike"), pierce=.32),
         s("cult_brood", "Чёрный козёл лесов", 10, 0, 26, 5, 3.15,
-          "Призывает одного отпрыска с 24 HP (30 на финальной ступени). Его можно атаковать отдельно. Он принимает 30% прямого урона по хозяину, если атака не задела обоих. Пока он жив, повторный призыв недоступен.",
+          "Призывает одного отпрыска: его HP зависит от максимального HP хозяина. Его можно атаковать отдельно. Защитник принимает 30% прямого урона по хозяину, если атака не задела обоих. Пока он жив, повторный призыв недоступен.",
           branch="cultist_shub"),
         s("cult_roots", "Корни Чёрного козла", 12, 15, 18, 2, 2.9,
           "Требует живого отпрыска. Он атакует корнями; попадание даёт 1 фанатизм и продвигает рост как другая родная атака.",
@@ -178,6 +178,11 @@ def _mark(side, key, name, description, turns, *, kind=None, target="enemy", **e
 def _brood(side):
     brood = side.get("rpg_state", {}).get("cult_brood")
     return brood if brood and brood["hp"] > 0 else None
+
+
+def brood_health(side):
+    from arena_summons import summon_health
+    return summon_health(side, 'brood') + (6 if is_final(side) else 0)
 
 
 def restriction(actor, skill):
@@ -335,7 +340,7 @@ def after_action(actor, target, skill, hit, context=None):
               f"Повтор той же школы атаки подряд: прямой урон −{round(penalty * 100)}%.", 5 if is_final(actor) else 4,
               cult_owner=_owner(actor), penalty=penalty)
     elif key == "cult_brood":
-        hp = 30 if is_final(actor) else 24
+        hp = brood_health(actor)
         serial = max(1, memory.get("cult_brood_serial", 1)) + 1
         memory["cult_brood_serial"] = serial
         memory["cult_brood"] = dict(stage=1, hp=hp, max_hp=hp, predator=False, serial=serial)

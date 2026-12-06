@@ -5,12 +5,34 @@ BITE = 'cult_brood_bite'
 NAME = 'Отпрыск Шуб-Ниггурата'
 SKELETON, WARDEN, EXECUTIONER, EFFIGY = 'skeleton', 'warden', 'executioner', 'effigy'
 TYPES = {
-    SKELETON: ('Скелет', 'Костяной разряд', 'magic', 26, 4, 2.8),
-    WARDEN: ('Страж', None, None, 42, 12, 0),
-    EXECUTIONER: ('Палач', 'Казнь', 'physical', 32, 6, 3.15),
-    EFFIGY: ('Чучело хищника', 'Укус чучела', 'physical', 31, 6, 1.15),
+    SKELETON: ('Скелет', 'Костяной разряд', 'magic', 2.45),
+    WARDEN: ('Страж', None, None, 0),
+    EXECUTIONER: ('Палач', 'Казнь', 'physical', 2.75),
+    EFFIGY: ('Чучело хищника', 'Укус чучела', 'physical', 1.15),
 }
 UNDEAD = (SKELETON, WARDEN, EXECUTIONER)
+# Base HP, owner max-HP share, cap on that share. Gear helps, but cannot turn
+# a companion into another full party member.
+HEALTH = {
+    SKELETON: (34, .12, 32),
+    WARDEN: (52, .20, 54),
+    EXECUTIONER: (39, .15, 40),
+    EFFIGY: (37, .14, 38),
+    'brood': (35, .16, 39),
+}
+# Physical defense, magic defense, speed; defenses also grow with level.
+COMBAT_STATS = {
+    SKELETON: (6, 6, 15),
+    WARDEN: (13, 11, 10),
+    EXECUTIONER: (7, 6, 17),
+    EFFIGY: (7, 7, 13),
+    'brood': (8, 8, 14),
+}
+
+
+def summon_health(owner, kind):
+    base, share, cap = HEALTH[kind]
+    return base + min(cap, round(owner['stats']['max_hp'] * share))
 
 
 def is_key(key):
@@ -49,7 +71,7 @@ def raise_units(owner, kinds, turns=3):
     for kind in (UNDEAD if any(k in UNDEAD for k in kinds) else kinds):
         memory.pop(kind, None)
     for kind in kinds:
-        hp = TYPES[kind][3]
+        hp = summon_health(owner, kind)
         unit = memory[kind] = dict(kind=kind, serial=serial, hp=hp, max_hp=hp, effects=[], cooldowns={}, own_turns=0)
         if kind in (SKELETON, EXECUTIONER):
             unit['charges'] = turns
@@ -108,10 +130,19 @@ def units(data):
         if unit := _brood(owner):
             candidates.append((f'brood:{key}:{unit.get("serial", 1)}', 'brood', unit))
         for ident, kind, unit in candidates:
-            name, _, _, _, armor, _ = TYPES.get(kind, (NAME, None, None, 0, 5, 0))
-            power = 5 + 2 * unit['stage'] if kind == 'brood' else 3 + round(owner['stats'].get('magic_attack', 0) * .14)
-            props = dict(max_hp=unit['max_hp'], physical_attack=power, magic_attack=power if kind != 'brood' else 0,
-                         physical_defense=armor, magic_defense=armor, speed=10, evasion=0, resource_max=0)
+            name = TYPES[kind][0] if kind in TYPES else NAME
+            physical, magic, speed = COMBAT_STATS[kind]
+            growth = owner['level'] // 4
+            if kind == 'brood' and not unit['predator']:
+                physical += 3
+                magic += 3
+            # Keep most of the old magic scaling for independent attacks;
+            # the previous .14 share made trained summoners' servants weak.
+            attack = (5 + 2 * unit['stage'] if kind == 'brood' else 0 if kind == WARDEN
+                      else 3 + round(owner['stats'].get('magic_attack', 0) * .65))
+            props = dict(max_hp=unit['max_hp'], physical_attack=attack, magic_attack=attack if kind != 'brood' else 0,
+                         physical_defense=physical+growth, magic_defense=magic+growth,
+                         speed=speed, evasion=0, resource_max=0)
             unit.update(kind=kind, is_summon=True, summon_identity=ident, name=name, class_id='ragamuffin',
                         level=owner['level'], controller_id=0, slave_id=0, owner_id=0,
                         resource=0, stats=props, loadout=[action_id(kind)], passive_details=[])
@@ -180,9 +211,10 @@ def guard(owner):
     return None, 0
 
 
-def choose_target(data, owner_key, actions):
-    """Mobs finish off weakened summons, or test one every few turns."""
-    options = [(u['hp']/u['max_hp'], key) for key,(owner,_,u) in units(data).items() if owner==owner_key]
+def choose_target(companions, owner_key, actions, claimed=()):
+    """Test or finish a summon without stacking several mob casts on it."""
+    options = [(u['hp']/u['max_hp'], key) for key,(owner,_,u) in companions.items()
+               if owner == owner_key and key not in claimed]
     if options:
         health, key = min(options)
         if health <= .5 or actions % 3 == 1:return key
@@ -214,11 +246,11 @@ def action_skill(unit, target=None):
     kind = unit['kind']
     if kind == 'brood':
         if not unit.get('predator'):return None
-        return Skill(BITE, 'Хватка корней', 'ragamuffin', 1, 'physical', .85, 100, 0, 0,
-                     tags=('no_critical',), cast_base=3.2)
+        return Skill(BITE, 'Хватка корней', 'ragamuffin', 1, 'physical', 5 + unit['stage'], 100, 0, 0,
+                     tags=('no_critical',), cast_base=2.9)
     if kind == WARDEN or kind == EFFIGY and not unit.get('order'):return None
-    _, name, damage_type, _, _, base = TYPES[kind]
-    power = {SKELETON: 5, EXECUTIONER: 8, EFFIGY: 6}[kind]
+    _, name, damage_type, base = TYPES[kind]
+    power = {SKELETON: 6, EXECUTIONER: 9, EFFIGY: 6}[kind]
     pierce = None
     if target is not None and kind == EFFIGY:
         from arena_finals import negative_kinds
@@ -245,11 +277,32 @@ def strike(actor, target, rng):
                          advance_turn=False, qte=dict(luck_accuracy=False, luck_evasion=False))
 
 
+def grant_soul(owner):
+    memory = owner.setdefault('rpg_state', {})
+    if memory.get('souls', 0) >= 3:
+        return ''
+    memory['souls'] = memory.get('souls', 0) + 1
+    if memory['souls'] == 3:
+        memory.pop('soul_fragments', None)
+    return f"души {memory['souls']}/3"
+
+
+def soul_from_spell(owner):
+    memory = owner.setdefault('rpg_state', {})
+    turn = owner.get('own_turns', 0)
+    if memory.get('souls', 0) >= 3 or memory.get('soul_spell_turn') == turn:
+        return ''
+    memory['soul_spell_turn'] = turn
+    if not memory.pop('soul_fragments', 0):
+        memory['soul_fragments'] = 1
+        return ''
+    return grant_soul(owner)
+
+
 def credit_soul(owner, unit, event):
     if unit['kind'] in (SKELETON, EXECUTIONER) and event['damage'] > 0 and owner['hp'] > 0:
-        memory = owner.setdefault('rpg_state', {})
-        memory['souls'] = min(3, memory.get('souls', 0) + 1)
-        event['text'] += f" · души {memory['souls']}/3"
+        if note := grant_soul(owner):
+            event['text'] += f' · {note}'
 
 
 def tick_protector(owner, unit):

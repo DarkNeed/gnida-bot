@@ -17,8 +17,13 @@
 .arena-account small{font-size:11px;color:var(--muted);margin-top:2px}
 .arena-tg-avatar{position:relative;display:inline-grid;place-items:center;box-sizing:border-box;width:38px;height:38px;flex:0 0 38px;overflow:hidden;border:1px solid #8cb7bf80;border-radius:50%;background:#233e50;color:#e3f1f5;font-size:12px;font-weight:800;line-height:1;text-shadow:none}
 .arena-tg-avatar>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.arena-avatar-framed{--frame-size:49px;position:relative;display:inline-grid;place-items:center;width:var(--frame-size);height:var(--frame-size);flex:0 0 var(--frame-size)}
+.arena-avatar-framed>.arena-tg-avatar{width:76%;height:76%;border:0}
+.arena-avatar-frame{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .arena-combat-identity{min-width:0;position:relative;display:flex;align-items:center;gap:4px}
 .arena-combat-identity .arena-tg-avatar{width:17px;height:17px;flex-basis:17px;font-size:7px}
+.arena-combat-identity .arena-avatar-framed{--frame-size:23px}
+.arena-combat-identity .arena-avatar-framed>.arena-tg-avatar{width:76%;height:76%}
 .arena-combat-identity>.raid-order-dot{position:absolute;z-index:1;top:calc(50% - 9px);left:11px;width:6px;height:6px;margin:0;box-shadow:0 0 0 1px #0e1825}
 .arena-combat-identity .arena-combat-handle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .arena-dressed-sprite{display:block;position:relative;object-fit:contain}
@@ -45,9 +50,17 @@
 .arena-season-banner{display:flex;gap:10px;align-items:center;justify-content:space-between;text-decoration:none;color:#ffedc9;padding:12px 14px;border-radius:12px;border:1px solid #9d7653;background:linear-gradient(90deg,#402921,#263a3b);font-size:10px;letter-spacing:.16em}
 .arena-season-banner b{display:block;font:700 21px/1.3 Georgia,serif;letter-spacing:0;color:#ffcd94}
 .arena-lobby .arena-profile-avatar{position:relative;width:88px;height:88px;flex:0 0 88px;overflow:hidden;isolation:isolate}
-.arena-lobby .arena-profile-avatar>img,.arena-lobby .arena-profile-avatar>.arena-dressed-sprite{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain}
-.arena-lobby .arena-profile-avatar>.arena-cosmetic-overlay{pointer-events:none}
-.arena-lobby .arena-profile-avatar.framed>.arena-fighter-portrait{inset:16%;width:68%;height:68%}
+.arena-lobby .arena-profile-avatar>.arena-fighter-portrait{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain}
+.arena-scene-prop{position:absolute;z-index:4;object-fit:contain;pointer-events:none;user-select:none}
+.arena-lobby .arena-profile-avatar>.arena-scene-prop{right:0;bottom:0;width:30%;height:32%}
+.raid-art>.arena-scene-prop{right:4%;bottom:3%;width:30%;height:30%}
+.field>.arena-scene-prop{width:clamp(32px,12%,68px);height:13%}
+.field>.arena-scene-prop.player{bottom:12%;left:31%}
+.field>.arena-scene-prop.enemy{bottom:57%;right:7%}
+#app[data-arena-request] .top::after{content:"";position:absolute;inset:auto 22px 0;height:2px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--accent),transparent);animation:arena-request-indicator 1s linear infinite}
+#app[data-arena-request] .top{position:relative}
+@keyframes arena-request-indicator{from{opacity:.3}50%{opacity:1}to{opacity:.3}}
+@media(prefers-reduced-motion:reduce){#app[data-arena-request] .top::after{animation:none}}
 .arena-title-tag{display:block;width:max-content;max-width:100%;margin:4px 0;color:#ffd3a0;font-size:12px;font-weight:700;overflow-wrap:anywhere}
 .arena-lobby .arena-profile-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
 .arena-profile-actions>button{min-height:44px;padding-inline:8px}

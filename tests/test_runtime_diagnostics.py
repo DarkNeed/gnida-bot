@@ -128,7 +128,7 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
 
 class ErrorTests(unittest.IsolatedAsyncioTestCase):
     async def test_private_notification_redacts_and_deduplicates(self):
-        bot = Mock(send_message=AsyncMock())
+        bot = Mock(send_document=AsyncMock(), send_message=AsyncMock())
         notifier = ErrorNotifier(bot, 42, clock=lambda: 10)
         with self.assertLogs('runtime.errors', level=logging.ERROR) as logs:
             for _ in range(2):
@@ -143,18 +143,57 @@ class ErrorTests(unittest.IsolatedAsyncioTestCase):
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        bot.send_message.assert_awaited_once()
-        actor, message = bot.send_message.await_args.args
+        bot.send_document.assert_awaited_once()
+        bot.send_message.assert_not_awaited()
+        actor, document = bot.send_document.await_args.args
+        message = document.data.decode('utf-8')
         self.assertEqual(actor, 42)
-        self.assertIsNone(bot.send_message.await_args.kwargs['parse_mode'])
+        self.assertTrue(document.filename.endswith('.txt'))
+        self.assertIn(document.filename, bot.send_document.await_args.kwargs['caption'])
+        self.assertIsNone(bot.send_document.await_args.kwargs['parse_mode'])
         self.assertIn('RuntimeError', message)
         self.assertIn('test_runtime_diagnostics.py', message)
         self.assertIn('пропущено: 1', message)
         self.assertNotIn('secret initData', message)
+        self.assertNotIn(str(Path(__file__).resolve()), message)
         self.assertIn(message.splitlines()[0].rsplit(' ', 1)[-1], logs.output[0])
 
+    async def test_report_includes_telegram_reason_and_handler_without_payload(self):
+        from aiogram.exceptions import TelegramBadRequest
+        from aiogram.methods import AnswerCallbackQuery
+
+        bot = Mock(token='123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJK', send_document=AsyncMock())
+        notifier = ErrorNotifier(bot, 42)
+
+        def cb_upgrade():
+            method = AnswerCallbackQuery(callback_query_id='private-id', text='private callback content')
+            raise TelegramBadRequest(method, 'Bad Request: query is too old and response timeout expired or query ID is invalid')
+
+        with self.assertLogs('runtime.errors', level=logging.ERROR):
+            try:
+                cb_upgrade()
+            except TelegramBadRequest as error:
+                notifier.report('Обработка обновления Telegram', error)
+        name, caption, message = notifier.queue.get_nowait()
+        self.assertEqual(name, 'cb_upgrade.txt')
+        self.assertIn(name, caption)
+        self.assertIn('Метод Telegram: AnswerCallbackQuery', message)
+        self.assertIn('Ответ Telegram: Bad Request: query is too old', message)
+        self.assertIn('МСК', message)
+        self.assertNotIn('private-id', message)
+        self.assertNotIn('private callback content', message)
+
+        with self.assertLogs('runtime.errors', level=logging.ERROR):
+            error = TelegramBadRequest(AnswerCallbackQuery(callback_query_id='private-id'),
+                                       'Bad Request: ' + bot.token + ' https://example.com/private?a=private')
+            notifier.report('Другой источник', error)
+        _, _, message = notifier.queue.get_nowait()
+        self.assertIn('ссылка скрыта', message)
+        self.assertNotIn(bot.token, message)
+        self.assertNotIn('example.com', message)
+
     async def test_queue_bound_and_opt_out(self):
-        bot = Mock(send_message=AsyncMock())
+        bot = Mock(send_document=AsyncMock())
         notifier = ErrorNotifier(bot, 42)
         disabled = ErrorNotifier(bot, 42, enabled=False)
         with self.assertLogs('runtime.errors', level=logging.ERROR):
@@ -166,7 +205,7 @@ class ErrorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(disabled.queue.empty())
 
     async def test_failed_dm_does_not_enqueue_another_notice(self):
-        bot = Mock(send_message=AsyncMock(side_effect=RuntimeError('private')))
+        bot = Mock(send_document=AsyncMock(side_effect=RuntimeError('private')))
         notifier = ErrorNotifier(bot, 42)
         with self.assertLogs('runtime.errors') as logs:
             notifier.report('test', RuntimeError())
@@ -205,7 +244,7 @@ class ErrorTests(unittest.IsolatedAsyncioTestCase):
             notice_sent.set()
 
         bot = SimpleNamespace(id=1, get_me=AsyncMock(return_value=SimpleNamespace(username='test_bot')),
-                              send_message=AsyncMock(side_effect=send),
+                              send_message=AsyncMock(), send_document=AsyncMock(side_effect=send),
                               session=SimpleNamespace(close=AsyncMock()))
 
         async def polling(dispatcher, actual_bot, **kwargs):
@@ -225,10 +264,13 @@ class ErrorTests(unittest.IsolatedAsyncioTestCase):
             with self.assertLogs('runtime.errors', level='ERROR'), self.assertLogs('runtime.memory') as memory:
                 await main()
 
-        bot.send_message.assert_awaited_once()
-        self.assertEqual(bot.send_message.await_args.args[0], CUSTOM_COMMAND_OWNER_ID)
-        self.assertIn('Обработка обновления Telegram', bot.send_message.await_args.args[1])
-        self.assertNotIn('private text', bot.send_message.await_args.args[1])
+        bot.send_document.assert_awaited_once()
+        bot.send_message.assert_not_awaited()
+        owner, document = bot.send_document.await_args.args
+        self.assertEqual(owner, CUSTOM_COMMAND_OWNER_ID)
+        text = document.data.decode('utf-8')
+        self.assertIn('Обработка обновления Telegram', text)
+        self.assertNotIn('private text', text)
         self.assertEqual([line.split('stage=')[1].split()[0] for line in memory.output],
                          ['before_database', 'after_database', 'ready'])
         bot.session.close.assert_awaited_once()

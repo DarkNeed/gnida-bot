@@ -695,6 +695,7 @@
       return {...h,x:h.x+h.vx*age,y:h.y+h.vy*age};
     }
     if(h.type==='ring')return {...h,r:h.r+h.speed*age};
+    if(h.type==='circle'&&h.growTo)return {...h,r:Math.min(h.growTo,h.r+h.growSpeed*age)};
     return h;
   }
   function distance(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,k=clamp(((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(px-ax-k*dx,py-ay-k*dy);}

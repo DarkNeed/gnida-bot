@@ -12,7 +12,7 @@ MSK = timezone(timedelta(hours=3))
 RAID_ID = 'winter_mandarin'
 HUNT_PACKS = (('dash','seeds'),('rot','dash'),('seeds','rot','dash'),('seeds','rot'))
 ITEMS = {**winter.GEAR, **winter.SALADS, **winter.COSMETICS}
-WARDROBE = {'cap':'winter_cap','crown':'winter_crown','frame':'winter_frost'}
+WARDROBE = {'cap':'winter_cap','crown':'winter_crown','frame':'winter_frost','crate':'winter_crate'}
 START_OPS = {'hunt','boss','hard_boss','wasteland','open','continue'}
 
 
@@ -34,7 +34,22 @@ def connect(db):
             token TEXT NOT NULL, actor INTEGER NOT NULL,
             PRIMARY KEY(token, actor)
         );
+        CREATE TABLE IF NOT EXISTS arena_winter_migrations (name TEXT PRIMARY KEY);
     """)
+    with db.connection:
+        if db.connection.execute("INSERT OR IGNORE INTO arena_winter_migrations VALUES('crate_wardrobe_v1')").rowcount:
+            db.connection.execute("""
+                INSERT OR IGNORE INTO arena_cosmetic_unlocks
+                SELECT DISTINCT actor,'winter_crate' FROM arena_winter_wallets
+                WHERE json_extract(payload,'$.pack.crate')>0
+            """)
+            db.connection.execute("""
+                INSERT OR IGNORE INTO arena_prop_equipped
+                SELECT w.actor,'winter_crate' FROM arena_winter_wallets w
+                WHERE json_extract(w.payload,'$.cosmetic')='crate'
+                AND json_extract(w.payload,'$.pack.crate')>0
+                AND w.season=(SELECT max(season) FROM arena_winter_wallets WHERE actor=w.actor)
+            """)
 
 
 def wallet(db, year, actor):
@@ -153,11 +168,11 @@ def start_combat(db, row, members, sources, classes, skills, info):
     slots = len(members)
     data.update(rp_mode=False, unified_version=3, phase=1, winter=dict(
         season=info['season'], actor=row['creator_id'], kind=info['kind'], boss=boss,
-        hard=hard, foes=len(variants), hunt_patterns=not boss,
+        hard=hard, foes=len(variants), hunt_patterns=not boss, patterns_v2=True,
     ))
     sample = data['enemies']['e1']
     data['enemies'] = {
-        f'e{i}':winter.enemy(sample,key,f'e{i}',slots>1,hard=hard,hunt=not boss) for i,key in enumerate(variants,1)
+        f'e{i}':winter.enemy(sample,key,f'e{i}',slots>1,hard=hard,hunt=not boss,revised=True) for i,key in enumerate(variants,1)
     }
     data['boss'] = data['enemies']['e1']
     data['qte_modes'] = {}

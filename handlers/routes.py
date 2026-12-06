@@ -5000,18 +5000,8 @@ def create_router(
         sender = message.from_user
         if message.chat.type not in GROUP_TYPES or not is_pirojok(sender):
             return
-        owner = await database.get_owner(message.chat.id, sender.id)
-        if not owner:
-            return
-        owner_id = int(owner["owner_id"])
-        if not await database.release_slave(message.chat.id, owner_id, sender.id):
-            return
-        owner_name = owner["display_name"] or owner["username"] or str(owner_id)
-        await message.answer(
-            f"{mention(sender.id, display_name(sender))} укатился из рабства "
-            f"{mention(owner_id, owner_name)}",
-            parse_mode="HTML",
-        )
+        if await database.get_owner(message.chat.id,sender.id):
+            await message.answer('Самостоятельный побег из рабства отключён.')
 
     @router.message(text_or_caption_regexp(PIROJOK_HIDE_RE))
     async def pirojok_hide(message: Message, bot: Bot) -> None:

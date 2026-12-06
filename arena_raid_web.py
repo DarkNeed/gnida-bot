@@ -237,15 +237,22 @@ async def raid_view(db, row, actor):
         if data.get('nazarick_run_id') and data.get('nazarick_view'):
             from arena_nazarick_dungeon_rules import ROOMS
             data['nazarick_view'].update(stage=ROOMS[data['nazarick_room']]['floor'],stage_count=10)
+        team=len(data['players'])>1
+        looks=await db.arena_combat_cosmetics({actor_id for p in data['players'].values()
+            for actor_id in (p['fighter_id'],p['actor_id'] if team else None) if not p['fighter'].get('rp_sandbox')})
         for key, player in data["players"].items():
             player.pop('qte_result',None)
             await decorate(player["fighter"], player["fighter_id"],character_slot=player.get('character_slot',1))
-            if len(data['players']) > 1:
+            if not player['fighter'].get('rp_sandbox') and (prop := looks.get(player['fighter_id'],{}).get('prop')):
+                player['fighter']['scene_prop']=prop
+            if team:
                 controller = player['actor_id']
                 identity = arena_identity(controller, await chat_user(controller), 'raid', row['token'])
                 if identity:
                     if str(actor) not in data['players']:
                         identity.pop('photo')
+                    elif frame := looks.get(controller,{}).get('frame'):
+                        identity['frame'] = frame
                     player['fighter']['identity'] = identity
             if data.get('unified_version') == 3:
                 player['fighter']['show_brood_unit'] = True

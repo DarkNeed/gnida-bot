@@ -119,6 +119,38 @@ process.stdout.write(JSON.stringify(result));
                 if key!='puddle':
                     self.assertEqual(combat.enemy({'stats':{}},key,'e1',hard=True)['loadout'],['winter_'+key])
 
+    def test_revised_waves_are_denser_and_the_puddles_really_grow(self):
+        from math import hypot
+        from arena_qte_patterns import geometry
+        for kind,count,origins in (('hunt_dash_v2',10,5),('roll_v2',12,5),('hat_v2',7,3)):
+            shapes=[p for p,_,_ in combat.pattern(kind,0,320,160,.8) if p['type']=='bullet']
+            self.assertEqual(len(shapes),count)
+            self.assertTrue(all(hypot(h['vx'],h['vy'])>420 for h in shapes))
+            self.assertGreaterEqual(len({(h['x'],h['y']) for h in shapes}),origins)
+        puddles=combat.pattern('hunt_puddle_v2',0,320,160,.8)
+        self.assertEqual(len(puddles),8)
+        self.assertGreater(max(p['x'] for p,_,_ in puddles)-min(p['x'] for p,_,_ in puddles),580)
+        for shape,at,life in puddles:
+            h=dict(shape,start=at)
+            self.assertEqual(geometry(h,at)['r'],9)
+            self.assertGreater(geometry(h,at+.24)['r'],9)
+            self.assertEqual(geometry(h,at+life)['r'],h['growTo'])
+
+    def test_final_punishes_idle_corners_and_drips_can_hit_an_idle_player(self):
+        from arena_qte_patterns import defense, defense_step, HZ, profile
+        from arena_qte_unique import review_catalog
+        stats=dict(accuracy=75,evasion=25,enemyAccuracy=75,enemyEvasion=25)
+        entries={s['base_id']:s for s in review_catalog()}
+        for sid,spots in (('winter_final_v2',((6,6),(714,6),(714,314),(6,314))),
+                          ('winter_hunt_puddle_v2',((230,160),(6,314),(600,52)))):
+            for x,y in spots:
+                with self.subTest(sid=sid,x=x,y=y):
+                    state=defense(profile(entries[sid]),stats,37)
+                    state['player'].update(x=x,y=y)
+                    for _ in range(round(7.8*HZ)):
+                        defense_step(state,{'target':(x,y)})
+                    self.assertGreaterEqual(sum(c['weight']>0 for c in state['contacts']),2)
+
 
 class WinterTrophyTests(unittest.IsolatedAsyncioTestCase):
     async def test_royal_stone_only_drops_for_full_hard_boss_win(self):

@@ -65,7 +65,7 @@
         '<div class="event-items">'+Object.entries(state[group]).map(([key,v])=>{
           const gear=group==='gear', salad=group==='salads',owned=w.pack[key]||0;
           const cost=gear?v[2]:v[1], limited=salad&&v[3]&&w.bought[key]>=v[3];
-          const cosmeticId={frame:'winter_frost',cap:'winter_cap',crown:'winter_crown'}[key];
+          const cosmeticId={frame:'winter_frost',cap:'winter_cap',crown:'winter_crown',crate:'winter_crate'}[key];
           const worn=gear?Object.values(w.equipped).includes(key):cosmeticId?
             state.wardrobe?.some(x=>x.id===cosmeticId&&x.equipped):w.cosmetic===key;
           const trophy=state.trophy_prices[key],royal=trophy==='royal_stones';

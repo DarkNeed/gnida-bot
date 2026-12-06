@@ -9,6 +9,7 @@ COSMETICS = {
     'winter_frost': ('frame', 'Иней на рамке', 'Купить рамку в праздничной лавке.', '/static/assets/winter-v2/frost.webp'),
     'winter_cap': ('hat', 'Новогодняя шапка', 'Купить в праздничной лавке. Посадку можно подогнать под свой спрайт.', '/static/assets/winter-v2/hat-fit-v2.webp'),
     'winter_crown': ('hat', 'Корона из второй шапки', 'Обменять королевскую косточку усиленного босса в праздничной лавке.', '/static/assets/winter-v2/crown.webp'),
+    'winter_crate': ('prop', 'Ящик с табличкой «Руки прочь»', 'Трофей за косточку обычного Мандарина. Появляется рядом с персонажем в бою.', '/static/assets/winter-v2/shop-crate.webp'),
     'mirror_clear': ('title', MIRROR_TITLE, 'Завершить полную Зеркальную Пустошь.', ''),
 }
 FIT_SPRITE = re.compile(r'/(?:sprites/[0-9a-f]{64}\.png|static/assets/(?:[a-z0-9_-]+/){0,3}[a-z0-9_-]+\.(?:png|webp|svg))')
@@ -48,6 +49,10 @@ class ArenaCosmeticsMixin:
                 actor_id INTEGER PRIMARY KEY,
                 cosmetic_id TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS arena_prop_equipped (
+                actor_id INTEGER PRIMARY KEY,
+                cosmetic_id TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS arena_hat_fits (
                 actor_id INTEGER NOT NULL,
                 slot INTEGER NOT NULL,
@@ -77,6 +82,9 @@ class ArenaCosmeticsMixin:
         hat = self._arena_hat_locked(actor)
         if hat:
             selected['hat']=hat
+        prop=self.connection.execute('SELECT cosmetic_id FROM arena_prop_equipped WHERE actor_id=?', (actor,)).fetchone()
+        if prop:
+            selected['prop']=prop['cosmetic_id']
         return [
             dict(id=key, slot=slot, name=name, description=desc, art=art,
                  owned=key in owned, equipped=key in owned and selected.get(slot)==key)
@@ -93,11 +101,12 @@ class ArenaCosmeticsMixin:
                 return self._arena_cosmetic_equip_locked(actor,slot,cosmetic_id)
 
     def _arena_cosmetic_equip_locked(self, actor, slot, cosmetic_id):
-        if slot not in ('title','frame','hat') or not isinstance(cosmetic_id,str):
+        if slot not in ('title','frame','hat','prop') or not isinstance(cosmetic_id,str):
             raise ValueError('Неизвестный слот облика.')
+        table = {'hat':'arena_hat_equipped','prop':'arena_prop_equipped'}.get(slot)
         if not cosmetic_id:
-            if slot=='hat':
-                self.connection.execute('DELETE FROM arena_hat_equipped WHERE actor_id=?', (actor,))
+            if table:
+                self.connection.execute(f'DELETE FROM {table} WHERE actor_id=?', (actor,))
             else:
                 self.connection.execute(
                     'DELETE FROM arena_cosmetic_equipped WHERE actor_id=? AND slot=?', (actor,slot))
@@ -105,14 +114,35 @@ class ArenaCosmeticsMixin:
         item=next((x for x in self._arena_cosmetics_locked(actor) if x['id']==cosmetic_id),None)
         if not item or item['slot']!=slot or not item['owned']:
             raise ValueError('Этот предмет облика недоступен.')
-        if slot=='hat':
-            self.connection.execute('INSERT INTO arena_hat_equipped VALUES (?,?) ON CONFLICT(actor_id) DO UPDATE SET cosmetic_id=excluded.cosmetic_id', (actor,cosmetic_id))
+        if table:
+            self.connection.execute(f'INSERT INTO {table} VALUES (?,?) ON CONFLICT(actor_id) DO UPDATE SET cosmetic_id=excluded.cosmetic_id', (actor,cosmetic_id))
             return 'Облик обновлён.'
         self.connection.execute(
             '''INSERT INTO arena_cosmetic_equipped VALUES (?,?,?)
                ON CONFLICT(actor_id,slot) DO UPDATE SET cosmetic_id=excluded.cosmetic_id''',
             (actor,slot,cosmetic_id))
         return 'Облик обновлён.'
+
+    async def arena_combat_cosmetics(self, actors):
+        """Frame and ground accessory for real fighters, in a single batched read."""
+        actors=tuple(sorted({actor for actor in actors if type(actor) is int and actor>0}))
+        if not actors:
+            return {}
+        marks=','.join('?' for _ in actors)
+        async with self._lock:
+            rows=self.connection.execute(f"""
+                SELECT actor_id,slot,cosmetic_id FROM arena_cosmetic_equipped
+                    WHERE slot='frame' AND actor_id IN ({marks})
+                UNION ALL
+                SELECT actor_id,'prop',cosmetic_id FROM arena_prop_equipped
+                    WHERE actor_id IN ({marks})
+            """,actors+actors).fetchall()
+        result={}
+        for r in rows:
+            item=COSMETICS.get(r['cosmetic_id'])
+            if item and item[0]==r['slot']:
+                result.setdefault(r['actor_id'],{})[r['slot']]=dict(id=r['cosmetic_id'],art=item[3])
+        return result
 
     def _arena_hat_locked(self, actor):
         row = self.connection.execute('SELECT cosmetic_id FROM arena_hat_equipped WHERE actor_id=?', (actor,)).fetchone()

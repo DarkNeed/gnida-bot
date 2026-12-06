@@ -46,7 +46,7 @@
 .winter-return{position:relative;z-index:2;display:flex;max-width:1000px;margin:0 auto;align-items:center;justify-content:space-between;padding:7px 15px;font:13px system-ui}.winter-return button{min-height:32px;padding:3px 9px}
 .winter-fight .raid-field{background:radial-gradient(ellipse at 74% 31%,#65727145,transparent 43%),radial-gradient(ellipse at 17% 90%,#bed6c9aa,transparent 51%),linear-gradient(159deg,#27414a,#172931)!important}.winter-fight .raid-field::after{top:3px;height:24px}
 .winter-fight .raid-art{position:relative}.winter-fight .raid-enemy .raid-sprite{object-fit:contain}
-.winter-fight[data-winter-cosmetic=trail] .raid-own .raid-ground{box-shadow:0 0 18px 5px #fda44e99}.winter-fight[data-winter-cosmetic=frame] .raid-own .raid-hud{outline:2px solid #b4e1e4}.winter-fight[data-winter-cosmetic=crate] .raid-own .raid-ground{border:3px dashed #dbb27d}
+.winter-fight[data-winter-cosmetic=trail] .raid-own .raid-ground{box-shadow:0 0 18px 5px #fda44e99}
 @media(max-width:650px){.event-shell{width:calc(100% - 24px);padding-top:13px}.event-hero{min-height:268px}.event-hero-copy{padding:28px 15px 35px}.event-scene{inset:24px -28px 0 32%;opacity:.7}.event-scene .hero-boss{width:79%;left:13%}.event-scene .hero-tree{width:70%;right:-15%}.event-scene .hero-dash{width:31%;right:2%}.event-hero p:last-child{font-size:12px;text-shadow:0 1px 7px #102022,0 1px 4px #102022}.event-strip small{font-size:8px;letter-spacing:.07em}.event-strip strong{font-size:20px}.event-tabs{margin-top:12px;gap:5px}.event-tabs button{padding:7px;gap:4px;font-size:9px}.event-tabs button span{font-size:12px}.event-roster{gap:5px}.event-roster article{padding:5px 7px}.event-roster article b{font-size:12px}.event-roster img{height:64px}.event-roster p{font-size:10px}.event-items{grid-template-columns:1fr}.event-team-buttons,.event-active,.event-side{flex-wrap:wrap}.event-section-top{align-items:flex-start;flex-direction:column;gap:10px}.event-side .event-quiet{min-height:35px}.event-boss-layout{grid-template-columns:minmax(0,1fr) 87px;gap:4px}.event-boss-layout img{align-self:start;margin-top:24px}.event-boss-layout p{font-size:13px}}
 @media(prefers-reduced-motion:reduce){.winter-snow{animation:none}}
 
@@ -124,19 +124,6 @@
 .winter-fight img[src$="/winter/art/boss.svg"]{content:url('/static/assets/winter-v2/boss.webp')}
 .winter-fight img[src$="/winter/art/boss-2.svg"]{content:url('/static/assets/winter-v2/boss-2.webp')}
 .winter-fight img[src$="/winter/art/boss-3.svg"]{content:url('/static/assets/winter-v2/boss-3.webp')}
-.winter-fight[data-winter-cosmetic=frame] .raid-own .raid-hud .stat-button{
-  background:#183c4b url('/static/assets/winter-v2/frost.webp') center/100% 100% no-repeat;
-}
-.winter-fight[data-winter-frame=frost] .raid-own .raid-hud{
-  outline:1px solid #bad9e5;box-shadow:0 0 11px #bddfff39;
-}
-.winter-fight[data-winter-frame=frost] .raid-own .raid-hud .stat-button{
-  background:#183c4b url('/static/assets/winter-v2/frost.webp') center/100% 100% no-repeat;
-}
-.winter-fight[data-winter-cosmetic=crate] .raid-own .raid-art::before{
-  content:"";position:absolute;z-index:3;inset:auto auto 7% 6%;width:25%;height:25%;pointer-events:none;
-  background:url('/static/assets/winter-v2/shop-crate.webp') center bottom/contain no-repeat;
-}
 @media(max-width:650px){
   .event-hero{background-position:53% 55%}
   .event-hero-copy{padding-top:36px}

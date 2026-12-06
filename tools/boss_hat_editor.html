@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Примерка шапок боссов</title>
+<link rel="stylesheet" href="/static/arena-lobby.css"><link rel="stylesheet" href="/editor.css">
+<script defer src="/static/arena-hats.js"></script><script defer src="/editor.js"></script>
+</head><body>
+<header class="page-head">
+  <div><small>НОВОГОДНИЙ ИВЕНТ · ЧЕРНОВИК</small><h1>Примерка шапок боссов</h1>
+  <p>Поставь меховой край на голову. Черновик сохраняется на диске и не меняет боевые спрайты.</p></div>
+  <a class="quiet" href="/draft.json" download>Скачать JSON</a>
+</header>
+<main>
+  <aside class="panel roster">
+    <label>Найти босса<input id="query" type="search" autocomplete="off" placeholder="Имя, фаза или спрайт"></label>
+    <label>Раздел<select id="group"><option value="">Все разделы</option></select></label>
+    <div id="progress"></div><nav id="bosses" aria-label="Спрайты"></nav>
+  </aside>
+  <section class="panel editor">
+    <div class="edit-head">
+      <div><small id="variant"></small><h2 id="name">Загрузка…</h2></div>
+      <div class="switches"><button id="flip" type="button" aria-pressed="false">Зеркально</button><button id="zoom" type="button" aria-pressed="false">Крупно</button><button id="compare" type="button" aria-pressed="false">Без шапки</button></div>
+    </div>
+    <div id="stage" class="stage" tabindex="0" aria-label="Примерка. Стрелки двигают шапку: Shift ускоряет.">
+      <span id="sprite" class="arena-dressed-sprite"><img class="arena-sprite-art" alt="" draggable="false"><img class="arena-fitted-hat" alt="" aria-hidden="true" draggable="false"></span>
+      <div class="stage-hint">Перетащи шапку или двигай стрелками</div>
+    </div>
+    <div class="fields" id="fields">
+      <label><span>По горизонтали <output></output></span><input data-fit="x" type="range" min="0" max="100" step=".1"></label>
+      <label><span>По вертикали <output></output></span><input data-fit="y" type="range" min="0" max="100" step=".1"></label>
+      <label><span>Размер <output></output></span><input data-fit="size" type="range" min="5" max="95" step=".1"></label>
+      <label><span>Наклон <output></output></span><input data-fit="angle" type="range" min="-75" max="75" step=".1"></label>
+    </div>
+    <div class="footer">
+      <button id="reset" type="button">Исходная посадка</button><button id="save" type="button" disabled>Сохранить всё</button>
+      <button id="next" class="primary" type="button" disabled>Сохранить и дальше →</button>
+    </div>
+    <p id="note" role="status"></p>
+  </section>
+</main>
+</body></html>

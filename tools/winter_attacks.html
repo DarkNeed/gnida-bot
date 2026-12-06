@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Демо атак · Мандариновое нашествие</title>
+<style>
+  :root{color-scheme:dark;font:16px system-ui;background:#101821;color:#f5ead9}
+  body{max-width:1300px;margin:auto;padding:12px 14px}h1{margin:.3rem 0;font-size:clamp(1.5rem,5vw,2.15rem)}
+  p,a{color:#ddc9ae}p{margin:.45rem 0}.controls{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+  label{display:grid;gap:4px}select{font:inherit;padding:9px;border:1px solid #886348;border-radius:8px;background:#2a221f}
+  iframe{width:100%;height:1080px;border:1px solid #42505a;border-radius:12px;box-sizing:border-box}
+</style>
+</head>
+<body>
+<a href="/winter-review">← Ёлочная площадь</a>
+<h1>Атаки мандаринов</h1>
+<p>Выбери атаку и нажми «Начать испытание». Можно повторять, менять характеристики и сравнивать уклонение с блоком.</p>
+<div class="controls">
+  <label>Атака <select id="attack">
+    <optgroup label="Охота · усиленные атаки">
+      <option value="winter_hunt_dash_v2">Шальной · Укатился по делам</option>
+      <option value="winter_hunt_seeds">Косточки без предупреждения</option>
+      <option value="winter_hunt_rot">Подгнивший · Срок годности вчера</option>
+      <option value="winter_hunt_puddle_v2">Лужа. Сюрприз.</option>
+    </optgroup>
+    <optgroup label="Атаки босса">
+      <option value="winter_roll_v2">Куда, блядь, покатился?</option>
+      <option value="winter_juice">Щас в глаз брызнет</option>
+      <option value="winter_hat_v2">Хули вы тут все встали?</option>
+      <option value="winter_final_v2">Всё, пиздец, я почистился</option>
+    </optgroup>
+  </select></label>
+  <label>Защита <select id="mode"><option value="defense">Уклонение</option><option value="block">Блок</option></select></label>
+</div>
+<iframe id="lab" title="Испытание атаки мандарина"></iframe>
+<script>
+  const attack=document.getElementById('attack'),mode=document.getElementById('mode'),lab=document.getElementById('lab');
+  function load(){lab.src='/qte-lab/'+(mode.value==='block'?'block':'unique')+'/?skill='+encodeURIComponent(attack.value);}
+  attack.addEventListener('change',load);mode.addEventListener('change',load);load();
+</script>
+</body>
+</html>

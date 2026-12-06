@@ -32,7 +32,7 @@ import arena_unified_queue as queue
 TOOLS=Path(__file__).resolve().parent
 MSK=timezone(timedelta(hours=3))
 HUNT_PACKS=(('dash','seeds'),('rot','dash'),('seeds','rot','dash'),('seeds','rot'))
-HAT_REWARDS={'cap':'winter_cap','crown':'winter_crown'}
+LOOK_REWARDS={'cap':'winter_cap','crown':'winter_crown','frame':'winter_frost','crate':'winter_crate'}
 FOE_SHAPES=('boss','boss-2','boss-3','dash','seeds','rot','puddle','crate','tree')
 SESSION_COOKIE='winter_review_v4'
 
@@ -281,11 +281,8 @@ async def application():
         css='<link rel="stylesheet" href="/winter/winter.css">'
         page=render_arena_index(ROOT,winter_boss_hats=True,winter_theme=True).replace('<script src="https://telegram.org/js/telegram-web-app.js"></script>',boot(actor,fake_token,start))
         wardrobe=' data-wardrobe="1"' if request.query.get('view') in ('wardrobe','hat') else ''
-        selected=await db.arena_cosmetics(actor)
-        frame=dict((c['slot'],c['id']) for c in selected if c['equipped']).get('frame')
         page=page.replace('</head>',css+'</head>').replace('</body>',
-            '<script src="/winter/winter_decor.js" data-cosmetic="'+value['cosmetic']+'"'+wardrobe+
-            (' data-frame="frost"' if frame=='winter_frost' else '')+'></script></body>')
+            '<script src="/winter/winter_decor.js" data-cosmetic="'+value['cosmetic']+'"'+wardrobe+'></script></body>')
         response=web.Response(text=page,content_type='text/html',headers={'Cache-Control':'no-store'})
         return set_cookie(response,sid)
 
@@ -334,9 +331,9 @@ async def application():
             async with db._lock:
                 with db.connection:
                     data=json.loads(row['data_json']);sample=data['enemies']['e1']
-                    data['winter']=dict(actor=actor,ally=actor+1,boss=boss,hard=hard,kind=kind,practice=bool(practice),foes=len(pattern),hunt_patterns=not boss,
+                    data['winter']=dict(actor=actor,ally=actor+1,boss=boss,hard=hard,kind=kind,practice=bool(practice),foes=len(pattern),hunt_patterns=not boss,patterns_v2=True,
                                         options=dict(defense=defense,party=party,fast=options.get('fast') is True))
-                    data['enemies']={f'e{i+1}':winter.enemy(sample,k,f'e{i+1}',party,hard=hard,hunt=not boss) for i,k in enumerate(pattern)}
+                    data['enemies']={f'e{i+1}':winter.enemy(sample,k,f'e{i+1}',party,hard=hard,hunt=not boss,revised=True) for i,k in enumerate(pattern)}
                     data['boss']=data['enemies']['e1']
                     data.update(rp_mode=False,phase=1)
                     skills=catalog(db)
@@ -456,17 +453,13 @@ async def application():
             async with db._lock:
                 with db.connection:
                     value=db.load_wallet(actor)
-                    if op=='equip' and key=='frame' and value['pack'].get(key,0):
-                        item=next(x for x in db._arena_cosmetics_locked(actor) if x['id']=='winter_frost')
-                        notice=db._arena_cosmetic_equip_locked(actor,'frame','' if item['equipped'] else 'winter_frost')
-                        return json_response({'notice':notice})
-                    if op=='equip' and key in HAT_REWARDS and value['pack'].get(key,0):
-                        hat=HAT_REWARDS[key]
-                        notice=db._arena_cosmetic_equip_locked(actor,'hat','' if db._arena_hat_locked(actor)==hat else hat)
+                    if op=='equip' and key in LOOK_REWARDS and value['pack'].get(key,0):
+                        look=LOOK_REWARDS[key]
+                        item=next(x for x in db._arena_cosmetics_locked(actor) if x['id']==look)
+                        notice=db._arena_cosmetic_equip_locked(actor,item['slot'],'' if item['equipped'] else look)
                         return json_response({'notice':notice})
                     notice,xp=change_shop(value,op,key)
-                    if op=='buy' and key=='frame':db._grant_arena_cosmetic_locked(actor,'winter_frost')
-                    if op=='buy' and key in HAT_REWARDS:db._grant_arena_cosmetic_locked(actor,HAT_REWARDS[key])
+                    if op=='buy' and key in LOOK_REWARDS:db._grant_arena_cosmetic_locked(actor,LOOK_REWARDS[key])
                     if xp:db._grant_profile_xp_locked('personal_profiles',actor,actor,xp)
                     db.save_wallet(actor,value)
             return json_response({'notice':notice})
@@ -486,7 +479,11 @@ async def application():
         if name not in ('winter.css','winter.js','winter_decor.js'):raise web.HTTPNotFound()
         return web.FileResponse(TOOLS/name,headers={'Cache-Control':'no-cache'})
 
+    async def attack_review(_request):
+        return web.FileResponse(TOOLS/'winter_attacks.html',headers={'Cache-Control':'no-store'})
+
     app.router.add_get('/winter-review',home)
+    app.router.add_get('/winter-attacks',attack_review)
     app.router.add_get('/winter/arena',preview)
     app.router.add_get('/winter/patterns.js',patterns)
     app.router.add_get('/winter/art/{name}.svg',art)

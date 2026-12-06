@@ -520,6 +520,17 @@ class RoutePatternTests(unittest.TestCase):
 
 
 class TargetResolutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pirojok_escape_does_not_remove_ownership(self):
+        database=SimpleNamespace(get_owner=AsyncMock(return_value={'owner_id':11}),release_slave=AsyncMock())
+        router=create_router(database,kargassia_chat_id=None)
+        handler=next(h.callback for h in router.message.handlers if h.callback.__name__=='pirojok_escape')
+        message=SimpleNamespace(chat=Chat(id=-1001,type='supergroup'),
+            from_user=User(id=20,is_bot=False,first_name='Пирожок',username='pirojoksostajem'),answer=AsyncMock())
+        await handler(message)
+        message.answer.assert_awaited_once_with('Самостоятельный побег из рабства отключён.')
+        database.get_owner.assert_awaited_once_with(-1001,20)
+        database.release_slave.assert_not_called()
+
     async def test_owner_can_self_ban_without_telegram_admin_role(self):
         database = SimpleNamespace(record_action=AsyncMock())
         router = create_router(database, kargassia_chat_id=None)

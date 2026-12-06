@@ -153,7 +153,7 @@ class CultistTests(unittest.TestCase):
         before = deepcopy(a)
         stage = challenge("defense", b, a, BUILTIN_SKILLS["bum_punch"], a["controller_id"])
         self.assertEqual(a, before)
-        self.assertEqual(stage["cult_cover"], {"hp": 30, "percent": 30})
+        self.assertEqual(stage["cult_cover"], {"hp": cult.brood_health(a), "percent": 30})
         joint = combine([dict(stage, encounter_enemy="b")], a["controller_id"], a["hp"])
         self.assertEqual(joint["cult_cover"], stage["cult_cover"])
 
@@ -217,7 +217,8 @@ console.log(JSON.stringify([E.coveredDamage(s,0,2),E.coveredDamage(s,2,9),E.cove
                         self.assertEqual(a["rpg_state"]["cult_fanaticism"], 2 if stage == 20 else 1)
                     elif branch == "cultist_shub":
                         self.cast(state, "a", "cult_brood")
-                        self.assertEqual(cult.cover_view(a)["hp"], 30 if stage == 20 else 24)
+                        hp = 35 + min(39, round(a["stats"]["max_hp"] * .16))
+                        self.assertEqual(cult.cover_view(a)["hp"], hp + (6 if stage == 20 else 0))
                         a["cooldowns"].clear()
                         a["rpg_state"]["cult_brood"]["hp"] = 1
                         cult.incoming(a, 30)

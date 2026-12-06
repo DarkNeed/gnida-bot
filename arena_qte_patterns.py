@@ -970,6 +970,8 @@ def geometry(h, t):
         return dict(h, x=h["x"] + h["vx"] * age, y=h["y"] + h["vy"] * age)
     if h["type"] == "ring":
         return dict(h, r=h["r"] + h["speed"] * age)
+    if h["type"] == "circle" and h.get("growTo"):
+        return dict(h, r=min(h["growTo"],h["r"]+h["growSpeed"]*age))
     return h
 
 

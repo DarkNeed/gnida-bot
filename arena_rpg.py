@@ -247,9 +247,15 @@ def rpg_effect(actor,target,item,rng,allies=None,raid_context=None):
         return f'Кровавые пули: −{loss} HP, +{gained} энергии'
     if kind=='rpg_summon':
         if actor.get('board_summons'):
-            from arena_summons import raise_units, SKELETON
+            from arena_summons import grant_soul, raise_units, SKELETON
             raise_units(actor, (SKELETON,))
-            return 'Скелет призван: до трёх самостоятельных атак'
+            note = 'Скелет призван: до трёх самостоятельных атак'
+            memory = actor.setdefault('rpg_state', {})
+            if actor['hp'] > 0 and not memory.get('first_skeleton_soul'):
+                memory['first_skeleton_soul'] = True
+                if charge := grant_soul(actor):
+                    note += f' · {charge}'
+            return note
         actor.setdefault('rpg_state',{}).update(summon=3,summon_power=item['value'],summon_fresh=True,death_servants=False)
         return 'скелет призван на три действия'
     if kind=='rpg_death_servants':
@@ -322,6 +328,11 @@ def rpg_after_action(actor,target,skill,hit,damage,before_hp,rng,effective_stat,
     if hit and skill.class_id=='priest' and not skill.damage_type and (m.get('healed',0)>0 or m.get('support_useful') or skill.skill_id=='priest_ward') and has_trait(actor,'rpg_faith'): m['faith']=min(3,m.get('faith',0)+1)
     m.pop('healed',None)
     if actor['hp']>0:
+        if (actor.get('board_summons') and key == 'mage_necromancer' and skill.class_id == 'mage'
+                and skill.damage_type and hit and damage > 0 and 'rpg_soul_spend' not in skill.tags):
+            from arena_summons import soul_from_spell
+            if charge := soul_from_spell(actor):
+                notes.append(charge)
         if damage and has_trait(actor,'rpg_rally'):
             share=.75 if not m.get('weapon_open') or 'rpg_visceral' in skill.tags else .50
             gain=max(0,min(m.get('rally',0),m.get('rally_ceiling',actor['hp'])-actor['hp'],round(damage*share)))

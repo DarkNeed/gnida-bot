@@ -87,7 +87,7 @@ class SummonTests(unittest.TestCase):
         queue.advance(data, SKILLS, Hits())
         strikes = [e for e in data['log'] if e['actor'] == ident and e.get('skill') == summons.BITE]
         self.assertTrue(strikes)
-        self.assertGreater(strikes[0]['damage'], 0)
+        self.assertGreater(strikes[0]['damage'], 1, 'root grasp is not a one-point tick')
         self.assertEqual(queue.ready(data), ['10'])
         data['players']['10']['fighter']['hp'] = 0
         queue.advance(data, SKILLS, Hits())
@@ -108,6 +108,26 @@ class SummonTests(unittest.TestCase):
         self.assertEqual(unit['hp'], 0)
         self.assertEqual(owner['hp'], before)
         self.assertTrue(any(e['target'] == key and e.get('damage',0) > 0 for e in data['log']))
+
+    def test_only_one_mob_at_a_time_prepares_a_direct_hit_on_a_summon(self):
+        data = encounter(3)
+        owner = data['players']['10']['fighter']
+        summon(owner, data['enemies']['e1'], hp=8)
+        for enemy in data['enemies'].values():
+            enemy['own_turns'] = 1
+        key, = summons.units(data)
+        queue.initialize(data, SKILLS)
+        planned = queue.clock(data)['pending']
+        self.assertEqual(sum(e['target'] == key for e in planned), 1)
+        self.assertEqual(sum(e['target'] == '10' for e in planned), 2)
+        queue.intercept(data, 10, 'e1', SKILLS)
+        # A redirect reserves the existing attack; subsequent hostile casts
+        # shouldn't pile onto its original target either.
+        planned.pop(1)
+        queue.initialize(data, SKILLS)
+        replanned = queue.clock(data)['pending']
+        self.assertEqual(len(replanned), 3)
+        self.assertTrue(all(e['target'] == '10' for e in replanned))
 
     def test_solo_can_intercept_brood_cast_and_cancel_before_committing(self):
         data = encounter()
@@ -130,7 +150,7 @@ class SummonTests(unittest.TestCase):
         self.assertEqual(owner['resource'], resource - 8)
         queue.advance(data, SKILLS, Hits())
         self.assertLess(owner['hp'], 1000)
-        self.assertEqual(unit['hp'], 30)
+        self.assertEqual(unit['hp'], unit['max_hp'])
 
     def test_pve_redirects_to_player_without_cover_in_defense_forecast(self):
         data = create_battle_state(source(10), source(0, 'warrior'), action_queue_version=True)
@@ -158,7 +178,7 @@ class SummonTests(unittest.TestCase):
         previous = raid_snapshot(data)['_summons']
         unit['hp'] = 0
         self.assertEqual(raid_snapshot(data)['_summons'], {})
-        self.assertEqual(next(iter(previous.values()))['hp'], 30)
+        self.assertEqual(next(iter(previous.values()))['hp'], unit['max_hp'])
 
     def test_area_hits_both_even_solo_without_using_protector_twice(self):
         base = encounter()
@@ -216,9 +236,77 @@ class OtherSummonsTests(unittest.TestCase):
         queue.clock(data)['pending'][0]['end'] = 100
         return data
 
-    def act(self, data, skill, period=1.5):
+    def act(self, data, skill, period=1.5, rng=None):
         action(data, 'a', skill, 'b', queue.clock(data)['time']+period)
+        queue.advance(data, SKILLS, rng or Hits())
+
+    def test_necromancer_builds_souls_even_after_summon_dies(self):
+        class Miss(Hits):
+            def random(self):
+                return .999
+
+        data = self.duel()
+        owner = data['sides']['a']
+        self.act(data, 'mana_barrier', .75)
+        self.assertEqual(owner['rpg_state']['souls'], 1)
+        owner['summon_entities'][summons.SKELETON]['hp'] = 0
+        self.act(data, 'mana_shot', rng=Miss())
+        self.assertNotIn('soul_fragments', owner['rpg_state'])
+        self.act(data, 'mana_shot')
+        self.assertEqual(owner['rpg_state']['soul_fragments'], 1)
+        self.act(data, 'mana_focus')
+        self.act(data, 'mana_barrier', .75)
+        self.assertEqual(owner['rpg_state']['souls'], 1, 'recasting does not grant another free soul')
+        owner['summon_entities'][summons.SKELETON]['hp'] = 0
+        self.act(data, 'mana_shot')
+        self.assertEqual(owner['rpg_state']['souls'], 2)
+        self.assertFalse(summons.units(data))
+        self.act(data, 'arch_mage_necromancer')
+        self.assertEqual(owner['rpg_state']['souls'], 0)
+        self.assertNotIn('soul_fragments', owner['rpg_state'], 'spending souls does not start the next charge')
+
+    def test_soul_progress_cannot_be_duplicated_by_multiple_hits_in_a_cast(self):
+        owner = self.duel()['sides']['a']
+        self.assertFalse(summons.soul_from_spell(owner))
+        self.assertFalse(summons.soul_from_spell(owner))
+        owner['own_turns'] += 1
+        self.assertEqual(summons.soul_from_spell(owner), 'души 1/3')
+
+    def test_summon_hp_scales_with_owner_and_caps_for_extreme_stats(self):
+        data = encounter()
+        owner = data['players']['10']['fighter']
+        kinds = (*summons.UNDEAD, summons.EFFIGY)
+        owner['stats']['max_hp'] = 100
+        summons.raise_units(owner, kinds)
+        summon(owner, data['enemies']['e1'])
+        low = {u['kind']:u['hp'] for u in summons.public(data).values()}
+        self.assertGreater(low[summons.WARDEN], low[summons.SKELETON])
+        self.assertGreaterEqual(min(low.values()), 46)
+        self.assertEqual(len(low), 5)
+        owner['stats']['max_hp'] = 250
+        summons.raise_units(owner, kinds)
+        summon(owner, data['enemies']['e1'])
+        for u in summons.public(data).values():
+            self.assertGreater(u['hp'], low[u['kind']])
+        owner['stats']['max_hp'] = 10_000
+        summons.raise_units(owner, kinds)
+        summon(owner, data['enemies']['e1'])
+        self.assertLessEqual(max(u['hp'] for u in summons.public(data).values()), 106)
+
+    def test_skeleton_switches_from_a_fallen_enemy_without_restarting_cast(self):
+        data = encounter(2)
+        owner = data['players']['10']['fighter']
+        summons.raise_units(owner, (summons.SKELETON,))
+        queue.initialize(data, SKILLS)
+        key, = summons.units(data)
+        cast, = [e for e in queue.clock(data)['pending'] if e['actor'] == key]
+        self.assertEqual(cast['target'], 'e1')
+        action(data, '10', 'defend', 'e2', cast['end'] + .6)
+        data['enemies']['e1']['hp'] = 0
         queue.advance(data, SKILLS, Hits())
+        strike, = [e for e in data['log'] if e['actor'] == key and e.get('damage', 0)]
+        self.assertEqual(strike['target'], 'e2')
+        self.assertEqual(strike['cast_at'], cast['end'])
 
     def test_mid_fight_migration_keeps_remaining_charges_without_duplicate_follow_up(self):
         old=self.duel()
@@ -280,10 +368,10 @@ class OtherSummonsTests(unittest.TestCase):
         self.act(data, 'mana_barrier', 1.)
         live = {u['kind']:(k,u) for k,(_,_,u) in summons.units(data).items()}
         warden, executor = live[summons.WARDEN], live[summons.EXECUTIONER]
-        self.assertEqual([warden[1]['hp'],executor[1]['hp']],[42,32])
+        self.assertEqual([warden[1]['hp'],executor[1]['hp']],[106,79])
         self.assertEqual(owner['rpg_state']['souls'],0)
         self.assertEqual(cult.incoming(owner,40),(26,14))
-        self.assertEqual(warden[1]['hp'],28)
+        self.assertEqual(warden[1]['hp'],92)
         warden[1]['hp']=0
         self.assertEqual(cult.incoming(owner,40),(40,0))
         self.act(data,'defend',3.)
@@ -319,3 +407,21 @@ class OtherSummonsTests(unittest.TestCase):
         queue.advance(data,SKILLS,Hits())
         targets={e['target'] for e in data['log'] if e['actor']=='boss' and e.get('damage',0)>0}
         self.assertTrue(expected|{'10'} <= targets)
+
+    def test_splash_is_weaker_than_the_same_attack_targeting_the_summon(self):
+        from arena_raid_engine import native_attack
+        data = encounter()
+        owner = data['players']['10']['fighter']
+        summons.raise_units(owner, (summons.SKELETON,))
+        key, = summons.units(data)
+        unit = summons.troop(data)[key]
+        enemy = data['enemies']['e1']
+        enemy['stats']['physical_attack'] = 52
+        skill = 'bum_punch'
+        direct = native_attack(deepcopy(enemy), deepcopy(unit), skill, SKILLS, Hits())['damage']
+        data.update(_scripted_brood_areas={skill: ('e1', [key])}, _qte_boss_phase=True)
+        native_attack(enemy, owner, skill, SKILLS, Hits(), raid_context=data)
+        splash = data['log'][-1]
+        self.assertEqual(splash['target'], key)
+        self.assertGreater(splash['damage'], 0)
+        self.assertLess(splash['damage'], direct)

@@ -177,6 +177,10 @@ def native_attack(actor, target, skill_id, skills, rng, *, tick_actor_bleed=True
     from arena_summons import scripted_splash, expose
     splash_targets = scripted_splash(raid_context, target, skill_id)
     shadow = deepcopy(actor) if splash_targets else None
+    if shadow is not None:
+        # Secondary targets get splash, not another full-strength raid hit.
+        # An enemy cast aimed directly at a summon uses its normal damage.
+        shadow['raid_damage_multiplier'] = shadow.get('raid_damage_multiplier', 1) * .65
     with expose(target, bool(splash_targets)):
         result = land(actor, target, context=raid_context, proof=qte, tick=tick_actor_bleed, companions=allies)
     if 'pattern_dodge' in qte and guard.get('defense_skipped'):

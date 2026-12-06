@@ -42,7 +42,10 @@ async def application():
             (cls, branch, json.dumps(loadout), actor))
     db.connection.execute('INSERT OR IGNORE INTO arena_learned VALUES(?,?,?,?,?)', (0, 10, 1, 'skill', 'last_amendment'))
     db.connection.commit()
-    bot = SimpleNamespace(get_chat_member=AsyncMock(return_value=SimpleNamespace(status='member', user=SimpleNamespace(is_bot=False))))
+    bot = SimpleNamespace(
+        get_chat_member=AsyncMock(return_value=SimpleNamespace(status='member', user=SimpleNamespace(is_bot=False))),
+        get_user_profile_photos=AsyncMock(return_value=SimpleNamespace(photos=[])),
+    )
     app = create_arena_app(db, bot, TOKEN)
     app['chaplain_review_db'] = db
 
