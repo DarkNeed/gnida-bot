@@ -154,7 +154,7 @@ class ArenaPublisher:
             self.last_edit = asyncio.get_running_loop().time()
 
 
-def create_arena_router(db, bot, username, enabled, publisher):
+def create_arena_router(db, bot, username, enabled, publisher, *, username_lookup=None):
     router = Router(name="arena")
     router.message.outer_middleware(TrackingMiddleware(db))
 
@@ -217,7 +217,7 @@ def create_arena_router(db, bot, username, enabled, publisher):
 
     @router.message(text_or_caption_regexp(ITEM_TRANSFER_RE))
     async def transfer_arena_item(message: Message):
-        await handle_transfers(message, db, bot)
+        await handle_transfers(message, db, bot, username_lookup=username_lookup)
 
     @router.message(text_or_caption_regexp(ARENA_TOP_RE))
     async def arena_top_command(message: Message):

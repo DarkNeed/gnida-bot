@@ -49,34 +49,37 @@ _UNITS = {
 _DURATION_RE = re.compile(r"^(\d+)\s*([a-zа-яё]+)$", re.IGNORECASE)
 
 
-def parse_duration(value: str) -> Duration | None:
+def parse_duration(value: str, *, min_seconds: int = 30) -> Duration | None:
     match = _DURATION_RE.fullmatch(value.strip())
     if not match:
         return None
-    amount = int(match.group(1))
+    digits = match.group(1).lstrip("0") or "0"
+    if len(digits) > 8:
+        return None
+    amount = int(digits)
     multiplier = _UNITS.get(match.group(2).casefold())
     if multiplier is None or amount < 1:
         return None
     seconds = amount * multiplier
-    # Telegram treats restrictions shorter than 30 seconds or longer than 366 days as permanent.
-    if seconds < 30 or seconds > 366 * 86400:
+    # Telegram mutes use the default floor. Bot-local timers can be shorter.
+    if seconds < min_seconds or seconds > 366 * 86400:
         return None
     return Duration(seconds=seconds, label=value.strip())
 
 
-def parse_duration_prefix(value: str) -> tuple[Duration | None, str]:
+def parse_duration_prefix(value: str, *, min_seconds: int = 30) -> tuple[Duration | None, str]:
     """Parse a duration prefix, including standalone day and week aliases."""
     first, remainder = split_first(value)
     if not first:
         return None, ""
-    compact = parse_duration(first)
+    compact = parse_duration(first, min_seconds=min_seconds)
     if compact:
         return compact, remainder
     if first.casefold() in {"сутки", "неделя"}:
-        return parse_duration(f"1 {first}"), remainder
+        return parse_duration(f"1 {first}", min_seconds=min_seconds), remainder
     if first.isdigit():
         unit, tail = split_first(remainder)
-        spaced = parse_duration(f"{first} {unit}") if unit else None
+        spaced = parse_duration(f"{first} {unit}", min_seconds=min_seconds) if unit else None
         if spaced:
             return spaced, tail
     return None, value.strip()

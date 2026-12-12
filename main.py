@@ -16,6 +16,9 @@ from custom_commands import CUSTOM_COMMAND_OWNER_ID
 from database import Database
 from runtime_diagnostics import ErrorNotifier, MemoryProbe, memory_log_interval
 from handlers.admin_message_blocks import create_admin_message_block_router
+from handlers.bot_command_blocks import (
+    create_bot_command_block_router, register_bot_command_block_middleware,
+)
 from handlers.franc_events import create_franc_event_router
 from handlers.routes import create_router
 from handlers.message_activity import MessageActivityMiddleware, create_message_activity_router
@@ -37,6 +40,7 @@ from handlers.quick_duel import QuickDuelPublisher, create_quick_duel_router
 from handlers.family import create_family_router
 from handlers.cults import create_cult_router
 from handlers.pharmacy import create_pharmacy_router
+from mtproto_username import BotUsernameLookup
 
 
 def pet_sales_enabled() -> bool:
@@ -105,6 +109,7 @@ async def main() -> None:
         await bot.session.close()
         raise
     publisher = ArenaPublisher(database, bot, username)
+    username_lookup = BotUsernameLookup.from_env(token)
     errors = ErrorNotifier(bot, CUSTOM_COMMAND_OWNER_ID,
                            enabled=getenv("ERROR_DM_ENABLED", "1").strip() != "0")
     guild_publisher=GuildPublisher(database,bot,username)
@@ -119,6 +124,7 @@ async def main() -> None:
     # Root middleware counts messages even when another feature handles them.
     # Deliberately not registered on edited_message or channel_post.
     dispatcher.message.outer_middleware(MessageActivityMiddleware(database))
+    register_bot_command_block_middleware(dispatcher, database)
     dispatcher.include_router(create_runtime_diagnostics_router(memory))
     dispatcher.include_router(create_admin_menu_router(database))
     dispatcher.include_router(create_character_grant_router(database, username))
@@ -128,6 +134,7 @@ async def main() -> None:
     dispatcher.include_router(
         create_admin_message_block_router(database, kargassia_chat_id=kargassia_chat_id)
     )
+    dispatcher.include_router(create_bot_command_block_router(database))
     dispatcher.include_router(create_pet_router(database, username, pets_payments_enabled))
     dispatcher.include_router(create_message_activity_router(database))
     dispatcher.include_router(create_quick_duel_router(database, duel_publisher))
@@ -141,7 +148,10 @@ async def main() -> None:
     dispatcher.include_router(create_guild_router(database, bot, username, bool(webapp_url),guild_publisher))
     dispatcher.include_router(create_kingdom_router(database, bot, username, bool(webapp_url)))
     dispatcher.include_router(
-        create_arena_router(database, bot, username, bool(webapp_url), publisher)
+        create_arena_router(
+            database, bot, username, bool(webapp_url), publisher,
+            username_lookup=username_lookup,
+        )
     )
     dispatcher.include_router(
         create_router(
@@ -151,6 +161,7 @@ async def main() -> None:
             yookassa_secret_key=getenv("YUKASSA_SECRET_KEY", "").strip() or None,
             yookassa_return_url=getenv("YUKASSA_RETURN_URL", "").strip() or None,
             arena_username=username if webapp_url else None,
+            username_lookup=username_lookup,
         )
     )
     runner = None
@@ -321,6 +332,8 @@ async def main() -> None:
         if error_task:
             error_task.cancel()
             await asyncio.gather(error_task, return_exceptions=True)
+        if username_lookup:
+            await username_lookup.close()
         await database.close()
         await bot.session.close()
 

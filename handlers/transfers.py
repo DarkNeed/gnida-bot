@@ -3,10 +3,11 @@
 import html
 
 from arena_web import require_member
+from handlers.slave_targets import resolve_slave_username
 from transfer_batch import parse_transfer_message
 
 
-async def handle_transfers(message, database, bot):
+async def handle_transfers(message, database, bot, *, username_lookup=None):
     # Lazy imports avoid a cycle: both legacy routers delegate here.
     from handlers.routes import (
         message_content, stored_sleepy_attack_is_blocked, target_is_immune,
@@ -36,8 +37,18 @@ async def handle_transfers(message, database, bot):
         await require_member(bot, chat, actor)
         targets, names = {}, {}
         registered_recipients = set()
+        slave_tags = {}
 
-        async def resolve(token, *, recipient=False):
+        async def resolve(token, *, recipient=False, slave_transfer=False):
+            if slave_transfer and token and token.startswith("@"):
+                key = (token.casefold(), recipient)
+                if key not in slave_tags:
+                    slave_tags[key] = await resolve_slave_username(
+                        database, bot, chat, token, username_lookup, recipient=recipient
+                    )
+                user_id, name = slave_tags[key]
+                names[user_id] = name
+                return user_id
             if token is None:
                 user = getattr(reply, "from_user", None)
                 if not user:
@@ -59,8 +70,7 @@ async def handle_transfers(message, database, bot):
                     raise ValueError(f"Не найден {token} в выбранном чате. Используй Telegram ID или актуальный тег.")
             if not 0 < user_id < 2**63:
                 raise ValueError("Нужен положительный Telegram ID участника.")
-            # Verify live recipients and prevent stale @tags addressing old users.
-            if recipient or (token and token.startswith("@")):
+            if recipient:
                 if user_id not in targets:
                     targets[user_id] = await require_member(bot, chat, user_id)
                 member = targets[user_id]
@@ -68,20 +78,21 @@ async def handle_transfers(message, database, bot):
                     raise ValueError("Ботам нельзя передавать рабов и предметы.")
                 if token and token.startswith("@") and (member.user.username or "").casefold() != token[1:].casefold():
                     raise ValueError("Тег участника изменился. Используй его ID или обновлённый тег.")
-                if recipient:
-                    name = member.user.full_name
-                    if user_id not in registered_recipients:
-                        await database.upsert_user(chat, user_id, member.user.username, name, touch=False)
-                        registered_recipients.add(user_id)
+                name = member.user.full_name
+                if user_id not in registered_recipients:
+                    await database.upsert_user(chat, user_id, member.user.username, name, touch=False)
+                    registered_recipients.add(user_id)
             names[user_id] = name
             return user_id
 
         operations = []
         for request in requests:
-            target = await resolve(request.recipient, recipient=True)
+            target = await resolve(
+                request.recipient, recipient=True, slave_transfer=request.kind == "slave"
+            )
             for token, quantity in request.entries:
                 if request.kind == "slave":
-                    entry = await resolve(token)
+                    entry = await resolve(token, slave_transfer=True)
                     if await stored_sleepy_attack_is_blocked(database, chat, message.from_user, entry):
                         raise ValueError(SLEEPY_PROTECTION_TEXT)
                     if await target_is_immune(database, chat, entry):

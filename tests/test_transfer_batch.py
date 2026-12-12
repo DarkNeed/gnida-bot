@@ -10,7 +10,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from database import Database, PIROJOK_USERNAME
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.methods import GetChatMember
+
+from custom_commands import CUSTOM_COMMAND_OWNER_ID
+from database import Database
 from handlers.arena import ArenaPublisher, create_arena_router, ITEM_TRANSFER_RE
 from handlers.routes import create_router, IMMUNE_USERNAME
 from transfer_batch import parse_transfer_message
@@ -104,14 +108,17 @@ class BatchTransferTests(unittest.IsolatedAsyncioTestCase):
             message_id=message_id, chat=SimpleNamespace(id=10 if private else -100, type="private" if private else "supergroup"),
             from_user=self.users[10], reply_to_message=reply, answer=AsyncMock())
 
-    async def dispatch(self, message, *, item=False):
+    async def dispatch(self, message, *, item=False, lookup=None, command="transfer_slave"):
         if item:
-            router = create_arena_router(self.db, self.bot, "GnidoBot", True, ArenaPublisher(self.db, self.bot, "GnidoBot"))
+            router = create_arena_router(
+                self.db, self.bot, "GnidoBot", True, ArenaPublisher(self.db, self.bot, "GnidoBot"),
+                username_lookup=lookup,
+            )
             handler = next(h.callback for h in router.message.handlers if h.callback.__name__ == "transfer_arena_item")
             await handler(message)
         else:
-            router = create_router(self.db)
-            handler = next(h.callback for h in router.message.handlers if h.callback.__name__ == "transfer_slave")
+            router = create_router(self.db, username_lookup=lookup)
+            handler = next(h.callback for h in router.message.handlers if h.callback.__name__ == command)
             await handler(message, self.bot)
 
     async def assert_unchanged(self):
@@ -241,12 +248,13 @@ class BatchTransferTests(unittest.IsolatedAsyncioTestCase):
         await self.dispatch(message, item=True)
         await self.assert_unchanged()
 
-    async def test_numeric_recipient_cannot_bypass_current_username_restriction(self):
-        # Stored username is stale; the live recipient is the restricted owner.
-        self.users[20].username = PIROJOK_USERNAME
+    async def test_numeric_recipient_uses_current_username(self):
+        self.users[20].username = "renamed_recipient"
         message = self.message(f"/передать предмет {self.candy} 20\n/передать 30 20")
         await self.dispatch(message, item=True)
-        await self.assert_unchanged()
+        self.assertEqual(self.quantity(20), 1)
+        self.assertEqual((await self.db.get_owner(-100, 30))["owner_id"], 20)
+        self.assertEqual((await self.db.get_user(-100, 20))["username"], "renamed_recipient")
 
     async def test_caption_and_repeated_message_do_not_double_transfer(self):
         message = self.message(f"/передать предмет {self.candy}x3 @u20")
@@ -261,3 +269,70 @@ class BatchTransferTests(unittest.IsolatedAsyncioTestCase):
             await self.dispatch(message)
             self.assertIn("Ничего не передано", message.answer.await_args.args[0])
             await self.assert_unchanged()
+
+    async def test_slave_batch_resolves_unknown_tags_in_the_same_chat(self):
+        for user in (20, 30):
+            await self.db.upsert_user(-100, user, None, f"User {user}", touch=False)
+        lookup = SimpleNamespace(resolve_id=AsyncMock(side_effect={"u20": 20, "u30": 30}.get))
+        message = self.message(f"/передать предмет {self.candy} 40\n/передать @u30 @u20")
+        await self.dispatch(message, item=True, lookup=lookup)
+        self.assertEqual(self.quantity(40), 1)
+        self.assertEqual((await self.db.get_owner(-100, 30))["owner_id"], 20)
+        self.bot.get_chat_member.assert_any_await(-100, 30)
+        self.bot.get_chat_member.assert_any_await(-100, 20)
+        lookup.resolve_id.assert_any_await("u30")
+        lookup.resolve_id.assert_any_await("u20")
+        self.assertIn("Передача выполнена", message.answer.await_args.args[0])
+
+    async def test_unknown_recipient_requires_membership_but_recorded_worker_can_leave(self):
+        await self.db.upsert_user(-100, 20, None, "User 20", touch=False)
+        lookup = SimpleNamespace(resolve_id=AsyncMock(return_value=20))
+
+        async def former_members(chat, user):
+            if user == 30:
+                raise TelegramBadRequest(
+                    GetChatMember(chat_id=chat, user_id=user), "Bad Request: user not found"
+                )
+            member = await self.member(chat, user)
+            if user == 20:
+                member.status = "left"
+            return member
+
+        self.bot.get_chat_member.side_effect = former_members
+        denied = self.message("/передать @u30 @u20")
+        await self.dispatch(denied, lookup=lookup)
+        self.assertIn("Ничего не передано", denied.answer.await_args.args[0])
+        await self.assert_unchanged()
+        lookup.resolve_id.assert_awaited_once_with("u20")
+
+        reply = SimpleNamespace(sender_chat=None, from_user=self.users[40])
+        allowed = self.message("/передать @u30", reply=reply)
+        await self.dispatch(allowed, lookup=lookup)
+        self.assertEqual((await self.db.get_owner(-100, 30))["owner_id"], 40)
+        lookup.resolve_id.assert_awaited_once()
+
+    async def test_release_fallback_does_not_trust_a_username_outside_the_chat(self):
+        await self.db.upsert_user(-100, 30, None, "User 30", touch=False)
+        lookup = SimpleNamespace(resolve_id=AsyncMock(return_value=30))
+        self.bot.get_chat_member.side_effect = None
+        member = SimpleNamespace(status="restricted", is_member=False, user=self.users[30])
+        self.bot.get_chat_member.return_value = member
+        await self.dispatch(self.message("/отпустить @u30"), lookup=lookup, command="release")
+        self.assertEqual((await self.db.get_owner(-100, 30))["owner_id"], 10)
+        member.is_member = True
+        await self.dispatch(self.message("/отпустить @u30"), lookup=lookup, command="release")
+        self.assertIsNone(await self.db.get_owner(-100, 30))
+
+    async def test_admin_transfer_can_reply_and_resolve_new_owner(self):
+        await self.db.upsert_user(-100, 20, None, "User 20", touch=False)
+        self.bot.id = 99
+        lookup = SimpleNamespace(resolve_id=AsyncMock(return_value=20))
+        reply = SimpleNamespace(sender_chat=None, from_user=self.users[30])
+        message = self.message("/админпередать @u20", reply=reply)
+        await self.dispatch(message, lookup=lookup, command="admin_transfer_slave")
+        await self.assert_unchanged()
+        lookup.resolve_id.assert_not_awaited()
+        message.from_user = SimpleNamespace(id=CUSTOM_COMMAND_OWNER_ID)
+        await self.dispatch(message, lookup=lookup, command="admin_transfer_slave")
+        lookup.resolve_id.assert_awaited_once_with("u20")
+        self.assertEqual((await self.db.get_owner(-100, 30))["owner_id"], 20)

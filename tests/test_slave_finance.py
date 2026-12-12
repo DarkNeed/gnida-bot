@@ -2,6 +2,7 @@
 import asyncio
 import sqlite3
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from tests import test_holdings as fixtures
@@ -93,6 +94,18 @@ class FinanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.db.franc_balance(-100,10),before)
         await self.call('buy',worker=20,price=offer['price'],listed_at=offer['listed_at'])
         self.assertEqual(await self.db.franc_balance(-100,10),before-price)
+
+    async def test_http_buy_from_npc_accepts_a_worker_who_left_the_chat(self):
+        quote = await self.quote()
+        await self.call('wager', offer=quote['offer'], rng=Roll(17))
+        self.bot.get_chat_member.side_effect = lambda chat, user: SimpleNamespace(
+            status="left" if user == 100 else "member", user=SimpleNamespace(is_bot=False)
+        )
+        response = await self.post(dict(
+            action='finance_buy', worker=100, price=120, confirm=True, nonce='p' * 32
+        ))
+        self.assertEqual(response.status, 200, await response.text())
+        self.assertEqual((await self.db.get_owner(-100, 100))['owner_id'], 10)
 
     async def test_stale_foreign_expired_and_away_quotes(self):
         q=await self.quote()

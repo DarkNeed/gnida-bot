@@ -1,6 +1,10 @@
 import asyncio
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
+
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.methods import GetChatMember
 
 from tests import test_holdings as holdings_tests
 
@@ -147,13 +151,41 @@ class TraderTests(unittest.IsolatedAsyncioTestCase):
         self.bot.get_chat_member.return_value.user.is_bot=True
         self.assertEqual((await self.post(b)).status,400)
         self.bot.get_chat_member.return_value.user.is_bot=False
-        self.bot.get_chat_member.side_effect=lambda c,u:type('M',(),dict(status='left' if u==100 else 'member'))()
+        self.bot.get_chat_member.side_effect=lambda c,u:type('M',(),dict(status='left' if u==10 else 'member'))()
         self.assertEqual((await self.post(b)).status,400)
         self.bot.get_chat_member.side_effect=None
         response=await self.post(b);self.assertEqual(response.status,200,await response.text())
         payload=await response.json();self.assertEqual(payload['holdings']['trader']['appraisal_price'],50)
         with self.assertRaises(ValueError):await self.db.trader_action(-100,10,dict(b,worker=101))
         self.assertEqual(await self.db.franc_balance(-100,10),9950)
+
+    async def test_http_trade_accepts_workers_who_left_or_are_missing_from_telegram(self):
+        async def member(chat, user):
+            if user == 101:
+                raise TelegramBadRequest(
+                    GetChatMember(chat_id=chat, user_id=user), "Bad Request: user not found"
+                )
+            status = "left" if user == 100 else "member"
+            return SimpleNamespace(status=status, user=SimpleNamespace(is_bot=False))
+
+        self.bot.get_chat_member.side_effect = member
+        await self.mature()
+
+        async def trade(action, actor=10, **fields):
+            view = await self.db.holdings_view(-100, actor)
+            body = dict(action=f"trader_{action}", confirm=True, revision=view["revision"], **fields)
+            response = await self.post(body, user=actor)
+            self.assertEqual(response.status, 200, await response.text())
+            return await response.json()
+
+        await trade("appraise", worker=100, nonce="a" * 32)
+        data = await trade("list", worker=100, price=201, nonce="l" * 32)
+        listing = data["holdings"]["trader"]["listings"][0]["id"]
+        await self.db.credit_francs(-100, 20, 500)
+        await trade("buy", actor=20, listing=listing, price=201, nonce="b" * 32)
+        self.assertEqual((await self.db.get_owner(-100, 100))["owner_id"], 20)
+        await trade("order", order="active", users=[101], nonce="o" * 32)
+        self.assertIsNone(await self.db.get_owner(-100, 101))
 
     async def test_failed_credit_rolls_back_purchase_and_listing(self):
         listing=await self.listing();await self.db.credit_francs(-100,20,500)

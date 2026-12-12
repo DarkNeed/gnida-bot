@@ -5,8 +5,8 @@ import json
 import re
 from collections.abc import Mapping
 
+from bot_config import BOT_OWNER_ID as CUSTOM_COMMAND_OWNER_ID
 
-CUSTOM_COMMAND_OWNER_ID = 1980056841
 MAX_TRIGGER_LENGTH = 80
 MAX_TRIGGER_VARIANTS = 20
 MAX_RESPONSE_LENGTH = 1000

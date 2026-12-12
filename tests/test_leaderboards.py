@@ -317,22 +317,25 @@ class LeaderboardTests(unittest.IsolatedAsyncioTestCase):
         await self.db.force_enslave(-100, 30, 10)
         router = create_router(self.db)
         handler = next(h.callback for h in router.message.handlers if h.callback.__name__ == "release")
+        bot = SimpleNamespace(get_chat_member=AsyncMock(return_value=SimpleNamespace(
+            status="member", user=SimpleNamespace(id=30, username="u30", full_name="User 30", is_bot=False)
+        )))
         def message(actor, text, reply=None):
             return SimpleNamespace(text=text, caption=None, entities=[], caption_entities=[],
                 chat=SimpleNamespace(id=-100, type="supergroup"), from_user=SimpleNamespace(id=actor),
                 reply_to_message=reply, answer=AsyncMock())
         foreign = message(20, "/освободить @u30")
-        await handler(foreign)
+        await handler(foreign, bot)
         self.assertIsNotNone(await self.db.get_owner(-100, 30))
         self.assertIn("не ваш", foreign.answer.await_args.args[0])
         reply = SimpleNamespace(sender_chat=None, from_user=SimpleNamespace(id=30, username="u30", full_name="User 30", is_bot=False))
         own = message(10, "/освободить", reply)
-        await handler(own)
+        await handler(own, bot)
         self.assertIsNone(await self.db.get_owner(-100, 30))
         self.assertTrue(RELEASE_RE.match("/отпустить @u30"))
         await self.db.force_enslave(-100, 30, 20)
         admin = message(CUSTOM_COMMAND_OWNER_ID, "/освободить @u30")
-        await handler(admin)
+        await handler(admin, bot)
         self.assertIsNone(await self.db.get_owner(-100, 30))
         self.assertIn("модерации", admin.answer.await_args.args[0])
 

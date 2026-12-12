@@ -905,7 +905,14 @@ class TargetResolutionTests(unittest.IsolatedAsyncioTestCase):
 
 class ChatRelayTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.database=SimpleNamespace(relay_chat_ids=AsyncMock(return_value=[-1002,-1001,-1003,10]))
+        self.database = SimpleNamespace(
+            relay_chat_ids=AsyncMock(return_value=[-1002, -1001, -1003, 10]),
+            selected_menu_chat=AsyncMock(return_value=-1002),
+            list_menu_chats=AsyncMock(return_value=[
+                {"chat_id": -1001, "title": "Каргассия"},
+                {"chat_id": -1002, "title": "Выбранная группа"},
+            ]),
+        )
         router = create_router(self.database, kargassia_chat_id=-1001)
         self.handler = next(
             item.callback for item in router.message.handlers
@@ -913,9 +920,12 @@ class ChatRelayTests(unittest.IsolatedAsyncioTestCase):
         )
         self.announcement=next(item.callback for item in router.message.handlers if item.callback.__name__=='sleepy_announcement')
         self.user = User(
-            id=10, is_bot=False, first_name="Сон", username="MisterSleeppy"
+            id=CUSTOM_COMMAND_OWNER_ID, is_bot=False, first_name="Владелец", username="new_account"
         )
-        self.bot = SimpleNamespace(copy_message=AsyncMock(), send_message=AsyncMock())
+        self.bot = SimpleNamespace(
+            copy_message=AsyncMock(), send_message=AsyncMock(),
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="member")),
+        )
 
     def message(self, *, text=None, caption=None, entities=None,
                 caption_entities=None, photo=None, reply_to_message=None):
@@ -923,7 +933,7 @@ class ChatRelayTests(unittest.IsolatedAsyncioTestCase):
             text=text, caption=caption, entities=entities,
             caption_entities=caption_entities, photo=photo,
             reply_to_message=reply_to_message,
-            chat=SimpleNamespace(id=10), message_id=123,
+            chat=SimpleNamespace(id=self.user.id, type="private"), message_id=123,
             from_user=self.user, answer=AsyncMock(),
         )
 
@@ -934,8 +944,10 @@ class ChatRelayTests(unittest.IsolatedAsyncioTestCase):
         )
         await self.handler(message, self.bot)
         kwargs = self.bot.send_message.await_args.kwargs
-        self.assertEqual(self.bot.send_message.await_args.args, (-1001, "👋 Жирно"))
+        self.assertEqual(self.bot.send_message.await_args.args, (-1002, "👋 Жирно"))
         self.assertEqual((kwargs["entities"][0].offset, kwargs["entities"][0].length), (3, 5))
+        self.bot.get_chat_member.assert_awaited_once_with(-1002, self.user.id)
+        self.assertEqual(message.answer.await_args.args[0], "Отправлено в «Выбранная группа».")
 
     async def test_media_with_only_command_does_not_show_it_as_caption(self):
         message = self.message(
@@ -944,6 +956,7 @@ class ChatRelayTests(unittest.IsolatedAsyncioTestCase):
         )
         await self.handler(message, self.bot)
         kwargs = self.bot.copy_message.await_args.kwargs
+        self.assertEqual(kwargs["chat_id"], -1002)
         self.assertEqual(kwargs["caption"], "\u200b")
         self.assertEqual(kwargs["caption_entities"], [])
         self.bot.send_message.assert_not_awaited()
@@ -958,6 +971,24 @@ class ChatRelayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(kwargs["caption"], "Привет")
         self.assertEqual((kwargs["caption_entities"][0].offset,
                           kwargs["caption_entities"][0].length), (0, 6))
+
+    async def test_relay_does_not_fall_back_to_kargassia_without_a_valid_selection(self):
+        for selected, status in ((None, "member"), (-1003, "member"), (-1002, "left")):
+            with self.subTest(selected=selected, status=status):
+                self.database.selected_menu_chat.return_value = selected
+                self.bot.get_chat_member.return_value = SimpleNamespace(status=status)
+                message = self.message(text="/чат Привет")
+                await self.handler(message, self.bot)
+                self.assertIn("Выбрать чат", message.answer.await_args.args[0])
+        self.bot.send_message.assert_not_awaited()
+        self.bot.copy_message.assert_not_awaited()
+
+    async def test_relay_reads_the_current_selection_on_every_send(self):
+        await self.handler(self.message(text="/чат Первое"), self.bot)
+        self.database.selected_menu_chat.return_value = -1001
+        await self.handler(self.message(text="/чат Второе"), self.bot)
+        self.assertEqual([call.args for call in self.bot.send_message.await_args_list],
+                         [(-1002, "Первое"), (-1001, "Второе")])
 
     async def test_reply_to_media_uses_formatted_command_as_new_caption(self):
         source = self.message(caption="Старая подпись", photo=[object()])
@@ -1001,10 +1032,12 @@ class ChatRelayTests(unittest.IsolatedAsyncioTestCase):
         self.bot.copy_message.assert_awaited_once()
         self.assertEqual(self.bot.send_message.await_count,2)
 
-    async def test_announcement_keeps_chat_command_access(self):
+    async def test_relay_does_not_authorize_the_old_username(self):
         message=self.message(text='/оповещение Новость')
-        message.from_user=self.user.model_copy(update={'username':'other_user'})
+        message.from_user=self.user.model_copy(update={'id': 42, 'username':'MisterSleeppy'})
         await self.announcement(message,self.bot)
+        message.text = '/чат Новость'
+        await self.handler(message,self.bot)
         self.database.relay_chat_ids.assert_not_awaited()
         self.bot.send_message.assert_not_awaited()
 

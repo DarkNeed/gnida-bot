@@ -34,6 +34,7 @@ class BlockedAdminMessage(Filter):
         return bool(
             message.chat.type in GROUP_TYPES
             and message.from_user
+            and message.from_user.id != CUSTOM_COMMAND_OWNER_ID
             and not message.sender_chat
             and await self.database.admin_messages_blocked(
                 message.chat.id, message.from_user.id
@@ -160,15 +161,17 @@ def create_admin_message_block_router(
             )
         await message.answer(text, parse_mode="HTML")
 
-    @router.message(BlockedAdminMessage(database))
-    @router.edited_message(BlockedAdminMessage(database))
-    async def delete_blocked_admin_message(message: Message, bot: Bot) -> None:
-        try:
-            await bot.delete_message(message.chat.id, message.message_id)
-        except TelegramAPIError as error:
-            logging.getLogger(__name__).warning(
-                "Could not delete blocked administrator message %s/%s: %s",
-                message.chat.id, message.message_id, error,
-            )
+    router.message.register(delete_blocked_admin_message, BlockedAdminMessage(database))
+    router.edited_message.register(delete_blocked_admin_message, BlockedAdminMessage(database))
 
     return router
+
+
+async def delete_blocked_admin_message(message: Message, bot: Bot) -> None:
+    try:
+        await bot.delete_message(message.chat.id, message.message_id)
+    except TelegramAPIError as error:
+        logging.getLogger(__name__).warning(
+            "Could not delete blocked administrator message %s/%s: %s",
+            message.chat.id, message.message_id, error,
+        )

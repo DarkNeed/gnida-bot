@@ -144,6 +144,13 @@ class Database(MessageActivityMixin, LeaderboardsMixin, TransferBatchMixin, Depo
                 PRIMARY KEY (chat_id, user_id)
             );
 
+            CREATE TABLE IF NOT EXISTS bot_command_blocks (
+                user_id INTEGER NOT NULL,
+                chat_id INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, chat_id)
+            );
+
             CREATE TABLE IF NOT EXISTS chats (
                 chat_id INTEGER PRIMARY KEY,
                 title TEXT NOT NULL,
@@ -814,6 +821,35 @@ class Database(MessageActivityMixin, LeaderboardsMixin, TransferBatchMixin, Depo
             return self.connection.execute(
                 "SELECT 1 FROM admin_message_blocks WHERE chat_id=? AND user_id=?",
                 (chat_id, user_id),
+            ).fetchone() is not None
+
+    async def restrict_bot_commands(self, chat_id: int, user_id: int, seconds: int) -> None:
+        async with self._lock:
+            with self.connection:
+                self.connection.execute(
+                    """INSERT INTO bot_command_blocks (user_id, chat_id, expires_at) VALUES (?, ?, ?)
+                       ON CONFLICT (user_id, chat_id) DO UPDATE SET expires_at = excluded.expires_at""",
+                    (user_id, chat_id, utc_timestamp() + seconds),
+                )
+
+    async def restore_bot_commands(
+        self, chat_id: int, user_id: int, *, include_global: bool = False
+    ) -> bool:
+        async with self._lock:
+            with self.connection:
+                result = self.connection.execute(
+                    """DELETE FROM bot_command_blocks
+                       WHERE user_id = ? AND chat_id IN (?, ?) AND expires_at > ?""",
+                    (user_id, chat_id, 0 if include_global else chat_id, utc_timestamp()),
+                )
+                return result.rowcount > 0
+
+    async def bot_commands_restricted(self, chat_id: int | None, user_id: int) -> bool:
+        async with self._lock:
+            return self.connection.execute(
+                """SELECT 1 FROM bot_command_blocks
+                   WHERE user_id = ? AND chat_id IN (0, ?) AND expires_at > ? LIMIT 1""",
+                (user_id, chat_id, utc_timestamp()),
             ).fetchone() is not None
 
     async def resolve_users_globally(self, token: str) -> list[sqlite3.Row]:

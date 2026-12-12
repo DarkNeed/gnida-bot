@@ -4,7 +4,8 @@ Rarity is rolled once and stored explicitly. Activity, sale, recapture and
 appraisals never change it. Historical pre-passport income remains unmodified.
 """
 import random
-from custom_commands import CUSTOM_COMMAND_OWNER_ID as LEGENDARY_WORKER_ID
+
+LEGENDARY_WORKER_ID = 1980056841
 
 RARITIES = {
     'common': dict(name='Обычный',income_bonus=0,expedition_bonus=0,color='#9eabbc'),

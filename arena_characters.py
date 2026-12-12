@@ -12,10 +12,10 @@ from arena_archclasses import ARCHCLASSES
 from arena_progression import choice_avatar
 from arena_engine import FIGHTER_CLASSES
 from arena_raid_engine import finish_if_needed
+from bot_config import BOT_OWNER_ID as CHARACTER_OWNER_ID
 
 CHARACTER_PACK = 'characters'
 CHARACTER_PRICE = 200
-CHARACTER_OWNER_ID = 1980056841
 CHARACTER_TERMS_VERSION = 'characters-2026-10-14-v1'
 CHARACTER_TERMS = (
     'Четыре дополнительных персонажа — 200 Stars, одна покупка без подписки. '

@@ -157,7 +157,7 @@ class SlaveTraderMixin:
             return list(r)
 
     async def trader_action(self, chat, actor, body):
-        """Only called after fresh Telegram membership checks at the HTTP boundary."""
+        """Validate ownership within the chat after the HTTP actor is authorized."""
         from database import MAX_FRANC_BALANCE, BUSINESS_ACTIVE_SECONDS
         if not isinstance(body,dict) or body.get('confirm') is not True:
             raise ValueError('Сначала подтверди действие работорговца.')

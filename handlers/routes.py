@@ -81,6 +81,8 @@ from database import (
 from menu_context import choose_chat_view, selected_chat, verified_selected_chat, verified_constructor_chat, manages_chat
 from franc_deposit import DEPOSIT_RE, parse_deposit
 from quick_duel import INLINE_DUEL_TYPE, inline_invite_data
+from handlers.slave_targets import resolve_slave_username
+from mtproto_username import BotUsernameLookup
 from parsing import (
     command_payload,
     format_duration,
@@ -973,6 +975,8 @@ async def resolve_target(
     database: Database,
     payload: str,
     allowed_bot_id: int | None = None,
+    *,
+    username_resolver: Callable[[str], Awaitable[tuple[int, str]]] | None = None,
 ) -> tuple[int, str, str] | None:
     """Return target id, stored name and remaining payload."""
     first, rest = split_first(payload)
@@ -981,6 +985,13 @@ async def resolve_target(
     # not a numeric Telegram ID. Only an explicit @username overrides the reply.
     explicit_target = bool(first and (not replied_message or first.startswith("@")))
     if explicit_target and looks_like_user_token(first):
+        if first.startswith("@") and username_resolver is not None:
+            try:
+                user_id, name = await username_resolver(first)
+            except ValueError as error:
+                await message.answer(str(error))
+                return None
+            return user_id, name, rest
         row = await database.resolve_user(message.chat.id, first)
         if row:
             return int(row["user_id"]), str(row["display_name"]), rest
@@ -1304,6 +1315,7 @@ def create_router(
     yookassa_secret_key: str | None = None,
     yookassa_return_url: str | None = None,
     arena_username: str | None = None,
+    username_lookup: BotUsernameLookup | None = None,
 ) -> Router:
     router = Router(name="gnida-bot")
     router.message.outer_middleware(TrackingMiddleware(database))
@@ -4934,7 +4946,7 @@ def create_router(
 
     @router.message(text_or_caption_regexp(ANNOUNCEMENT_RE))
     async def sleepy_announcement(message: Message, bot: Bot) -> None:
-        if not is_mister_sleepy(message.from_user):
+        if not message.from_user or message.from_user.id != CUSTOM_COMMAND_OWNER_ID:
             return
         calls=chat_relay_calls(message,ANNOUNCEMENT_RE)
         if not calls:
@@ -4978,22 +4990,26 @@ def create_router(
 
     @router.message(text_or_caption_regexp(CHAT_RE))
     async def sleepy_chat(message: Message, bot: Bot) -> None:
-        if not is_mister_sleepy(message.from_user):
-            return
-        if kargassia_chat_id is None:
-            await message.answer("Не задан KARGASSIA_CHAT_ID.")
+        if not message.from_user or message.from_user.id != CUSTOM_COMMAND_OWNER_ID:
             return
         calls=chat_relay_calls(message)
         if not calls:
             await message.answer("Напиши текст после /чат или приложи медиа.")
             return
+        chat = await verified_selected_chat(database, bot, message.from_user.id)
+        if chat is None:
+            await message.answer("В личке с ботом открой /админ → «Выбрать чат» и выбери доступную группу.")
+            return
         try:
-            await send_chat_relay(bot,kargassia_chat_id,calls)
+            await send_chat_relay(bot, int(chat["chat_id"]), calls)
         except (TelegramBadRequest, TelegramForbiddenError) as error:
             await message.answer(
-                f"Не получилось отправить сообщение в Каргассию: "
-                f"{html.escape(str(error))}"
+                f"Не получилось отправить сообщение в «{chat['title']}». {error}",
+                parse_mode=None,
             )
+            return
+        if message.chat.type == "private":
+            await message.answer(f"Отправлено в «{chat['title']}».", parse_mode=None)
 
     @router.message(text_or_caption_regexp(PIROJOK_ESCAPE_RE))
     async def pirojok_escape(message: Message) -> None:
@@ -5607,15 +5623,23 @@ def create_router(
             if message.chat.type in GROUP_TYPES:
                 await message.answer("Сначала откройте личку с ботом и нажмите Start.")
 
+    async def resolve_release_target(message: Message, bot: Bot, payload: str):
+        async def resolve_username(token: str):
+            return await resolve_slave_username(
+                database, bot, message.chat.id, token, username_lookup
+            )
+
+        return await resolve_target(message, database, payload, username_resolver=resolve_username)
+
     @router.message(text_or_caption_regexp(RELEASE_RE))
-    async def release(message: Message) -> None:
+    async def release(message: Message, bot: Bot) -> None:
         if message.chat.type not in GROUP_TYPES or not message.from_user:
             return
         if message.from_user.id == CUSTOM_COMMAND_OWNER_ID and ADMIN_SLAVE_RELEASE_RE.match(message_content(message)):
-            await admin_release_slave(message)
+            await admin_release_slave(message, bot)
             return
         payload = RELEASE_RE.sub("", message_content(message), count=1).strip()
-        target = await resolve_target(message, database, payload)
+        target = await resolve_release_target(message, bot, payload)
         if not target:
             return
         target_id, target_name, remainder = target
@@ -5635,7 +5659,7 @@ def create_router(
             await message.answer("Этот участник не ваш раб.")
 
     @router.message(text_or_caption_regexp(ADMIN_SLAVE_RELEASE_RE))
-    async def admin_release_slave(message: Message) -> None:
+    async def admin_release_slave(message: Message, bot: Bot) -> None:
         if (
             message.chat.type not in GROUP_TYPES
             or not message.from_user
@@ -5646,7 +5670,7 @@ def create_router(
         match = ADMIN_SLAVE_RELEASE_RE.match(text)
         if not match:
             return
-        target = await resolve_target(message, database, text[match.end() :].strip())
+        target = await resolve_release_target(message, bot, text[match.end() :].strip())
         if not target:
             return
         target_id, target_name, remainder = target
@@ -5706,7 +5730,15 @@ def create_router(
             if not slave_token or not recipient_token or extra:
                 await message.answer("Формат: /админпередать @раб @новый_владелец")
                 return
-            slave = await resolve_user_token(message, database, slave_token)
+            try:
+                slave = (
+                    await resolve_slave_username(database, bot, message.chat.id, slave_token, username_lookup)
+                    if slave_token.startswith("@")
+                    else await resolve_user_token(message, database, slave_token)
+                )
+            except ValueError as error:
+                await message.answer(str(error))
+                return
             if not slave:
                 return
             slave_id, slave_name = slave
@@ -5714,7 +5746,17 @@ def create_router(
             recipient_id = message.from_user.id
             recipient_name = display_name(message.from_user)
         else:
-            recipient = await resolve_user_token(message, database, recipient_token)
+            try:
+                recipient = (
+                    await resolve_slave_username(
+                        database, bot, message.chat.id, recipient_token, username_lookup, recipient=True
+                    )
+                    if recipient_token.startswith("@")
+                    else await resolve_user_token(message, database, recipient_token)
+                )
+            except ValueError as error:
+                await message.answer(str(error))
+                return
             if not recipient:
                 return
             recipient_id, recipient_name = recipient
@@ -5727,7 +5769,7 @@ def create_router(
         if await target_is_immune(database, message.chat.id, slave_id):
             await message.answer(IMMUNITY_TEXT)
             return
-        if not await is_chat_participant(bot, message.chat.id, recipient_id):
+        if not recipient_token.startswith("@") and not await is_chat_participant(bot, message.chat.id, recipient_id):
             await message.answer("Новый владелец должен состоять в чате.")
             return
         ownership = await database.get_owner(message.chat.id, slave_id)
@@ -5758,7 +5800,7 @@ def create_router(
     async def transfer_slave(message: Message, bot: Bot) -> None:
         from handlers.transfers import handle_transfers
 
-        await handle_transfers(message, database, bot)
+        await handle_transfers(message, database, bot, username_lookup=username_lookup)
 
     @router.message(text_or_caption_regexp(SLAVE_PRIORITY_RE))
     async def set_slave_priority(message: Message, bot: Bot) -> None:
@@ -5832,7 +5874,8 @@ def create_router(
         replied = message.reply_to_message
         if (
             message.chat.type not in GROUP_TYPES
-            or not is_mister_sleepy(message.from_user)
+            or not message.from_user
+            or message.from_user.id != CUSTOM_COMMAND_OWNER_ID
             or not replied
             or replied.sender_chat
             or not replied.from_user
@@ -5850,7 +5893,11 @@ def create_router(
         | text_or_caption_regexp(MAKE_SLAVE_RE)
     )
     async def sleepy_make_slave(message: Message) -> None:
-        if message.chat.type not in GROUP_TYPES or not is_mister_sleepy(message.from_user):
+        if (
+            message.chat.type not in GROUP_TYPES
+            or not message.from_user
+            or message.from_user.id != CUSTOM_COMMAND_OWNER_ID
+        ):
             return
         text = message_content(message)
         reply_match = MAKE_SLAVE_REPLY_RE.match(text)

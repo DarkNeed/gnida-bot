@@ -3,6 +3,16 @@
 import asyncio
 from aiohttp import web
 from aiogram.exceptions import TelegramAPIError
+from handlers.slave_targets import chat_user_if_available
+
+
+async def _check_trader_worker(bot, chat, worker):
+    if type(worker) is not int or not 0 < worker < 2**63:
+        raise ValueError('Некорректный работник.')
+    # Ownership and availability are checked in the game transaction.
+    user = await chat_user_if_available(bot, chat, worker)
+    if getattr(user, 'is_bot', False):
+        raise ValueError('Боты не участвуют в торговле.')
 
 
 def register_holdings(app, db, bot, actor_key, require_member, int_field):
@@ -54,7 +64,9 @@ def register_holdings(app, db, bot, actor_key, require_member, int_field):
             return web.json_response(dict(**result,holdings=await db.holdings_view(chat,actor)))
         if isinstance(kind,str) and kind.startswith('finance_'):
             users=[]
-            if kind in ('finance_quote','finance_buy'):
+            if kind == 'finance_buy':
+                await _check_trader_worker(bot, chat, body.get('worker'))
+            elif kind == 'finance_quote':
                 worker=body.get('worker')
                 if type(worker) is not int or worker<=0:
                     raise ValueError('Некорректный участник.')
@@ -68,15 +80,21 @@ def register_holdings(app, db, bot, actor_key, require_member, int_field):
             result=await db.finance_action(chat,actor,body)
             return web.json_response(dict(**result,holdings=await db.holdings_view(chat,actor)))
         if isinstance(kind,str) and kind.startswith('trader_'):
-            users=[]
-            if kind in ('trader_appraise','trader_list'):users=[body.get('worker')]
-            elif kind=='trader_order':users=body.get('users')
-            elif kind=='trader_buy':users=await db.trader_listing_members(chat,body.get('listing'))
-            if not isinstance(users,list) or len(users)>2:raise ValueError('Некорректные участники.')
-            for user in users:
-                if type(user) is not int or user<=0:raise ValueError('Некорректный участник.')
-                member=await require_member(bot,chat,user)
-                if getattr(getattr(member,'user',None),'is_bot',False):raise ValueError('Боты не участвуют в торговле.')
+            workers = []
+            if kind in ('trader_appraise', 'trader_list'):
+                workers = [body.get('worker')]
+            elif kind == 'trader_order':
+                workers = body.get('users')
+            elif kind == 'trader_buy':
+                seller, worker = await db.trader_listing_members(chat, body.get('listing'))
+                seller_member = await require_member(bot, chat, seller)
+                if getattr(getattr(seller_member, 'user', None), 'is_bot', False):
+                    raise ValueError('Боты не участвуют в торговле.')
+                workers = [worker]
+            if not isinstance(workers, list) or len(workers) > 2:
+                raise ValueError('Некорректные работники.')
+            for worker in workers:
+                await _check_trader_worker(bot, chat, worker)
             result=await db.trader_action(chat,actor,body)
             return web.json_response(dict(**result,holdings=await db.holdings_view(chat,actor)))
         if kind=='expedition_quote':
