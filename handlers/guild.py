@@ -142,7 +142,7 @@ def create_guild_router(db,bot,username,enabled,publisher=None):
             parameter+='_'+str(message.chat.id)
         await message.answer('🏹 Гильдия охотников: заказы F–S и подземелья. '
             'Выбери заказ в меню или создай сбор командой /охота F1. '
-            'Позвать друзей в свой сбор: /позвать. Походы без лимита; первые 3 победы в день с полной наградой, затем сниженные награды без урезания дропа экипировки.'+
+            'Позвать друзей в свой сбор: /позвать. Запас зависит от города. В день доступно 5 заказов своего ранга и 3 ниже; первые 3 победы дают полную награду.'+
             (' Сначала выбери чат.' if message.chat.type=='private' else ''),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='📋 Доска заказов' if board else '🏹 Открыть гильдию',url=arena_link(username,parameter))]]))
 

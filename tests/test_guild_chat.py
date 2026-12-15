@@ -64,10 +64,14 @@ class GuildChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('в группе',msg.answer.call_args.args[0]);self.bot.send_message.assert_not_awaited()
 
     async def test_hunt_publishes_once_and_redelivery_does_not_create_another_lobby(self):
-        msg=self.message('/охота C3')
+        invalid=self.message('/охота C3',ident=14)
+        await self.router.message.handlers[1].callback(invalid)
+        self.assertIn('отсутствует на доске',invalid.answer.call_args.args[0])
+        self.bot.send_message.assert_not_awaited()
+        msg=self.message('/охота F1')
         await self.router.message.handlers[1].callback(msg)
         run=await self.db.guild_current(-100,10)
-        self.assertEqual(run['contract']['code'],'C3');self.assertTrue(run['invite']['posted'])
+        self.assertEqual(run['contract']['code'],'F1');self.assertTrue(run['invite']['posted'])
         self.assertEqual(self.db._guild_used_locked(10),0)
         self.bot.send_message.assert_awaited_once();self.bot.edit_message_text.assert_not_awaited()
         await self.router.message.handlers[1].callback(msg)
