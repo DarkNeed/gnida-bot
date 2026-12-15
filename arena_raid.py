@@ -260,6 +260,9 @@ class RaidMixin:
             self._guild_battle_finished_locked(row,data)
         if data.get('kingdom_id'):
             self._kingdom_battle_finished_locked(row,data)
+        if data.get('city_invasion'):
+            from arena_city_invasions import finish
+            finish(self,row,data)
         if data.get('protection_event'):
             self._protection_battle_finished_locked(row,data)
         if data.get('nazarick_run_id'):

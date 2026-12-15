@@ -2089,6 +2089,12 @@ def create_router(
         owners = [row for row in owners if int(row["chat_id"]) == chat_id]
         if not owners:
             return "<b>🔓 Выкуп</b>\nТы свободен.", slave_menu_back_keyboard()
+        if arena_username:
+            return ('<b>🔓 Выкуп из рабства</b>\nЕсли владелец назначил выкуп, его цена видна в разделе «Рабы → Стражи». '
+                    'У NPC правила прежние: открой торговца во Владениях.',
+                    InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(text='Открыть владения',url=arena_link(arena_username,f'holdings_{chat_id}'))],
+                        [InlineKeyboardButton(text='← Меню',callback_data='sm:home')]]))
         buttons: list[list[InlineKeyboardButton]] = []
         for owner in owners:
             owner_name = owner["username"] and "@" + owner["username"] or owner["display_name"] or str(owner["owner_id"])
@@ -4360,6 +4366,11 @@ def create_router(
         elif action == "buyout":
             body, keyboard = await slave_menu_buyout(user_id, menu_chat_id)
         elif action.startswith("buy:"):
+            if arena_username:
+                body, keyboard = await slave_menu_buyout(user_id, menu_chat_id)
+                await callback.answer('Цена выкупа теперь назначается владельцем. Проверь Владения.', show_alert=True)
+                if callback.message:await callback.message.edit_text(body,reply_markup=keyboard,parse_mode='HTML')
+                return
             try:
                 _, raw_chat_id, raw_owner_id = action.split(":", 2)
                 chat_id, owner_id = int(raw_chat_id), int(raw_owner_id)

@@ -46,12 +46,18 @@ def register_kingdom(app, db, bot, actor_key, require_member, read_member):
         if not site:raise ValueError('На этой клетке нет приключения.')
         if site['kind'] in ('faction','war'):raise ValueError('Это не лобби рейда. Военные цели открываются через армию поселения, отношения — через события.')
         if site['kind']=='guild':
-            result=await db.guild_create(chat,actor,site['target'],body.get('nonce'))
+            result=await db.guild_create(chat,actor,site['target'],body.get('nonce'),city='survey',survey=True)
             return web.json_response(dict(kind='guild',id=result['id']))
         result=await db.arena_raid_create(chat,actor,site['target'],silent=True)
         return web.json_response(dict(kind='raid',id=result['token']))
 
+    async def interior(request):
+        chat=int(request.query.get('chat','0'));actor=request[actor_key]
+        await authorize(chat,actor)
+        return web.json_response(await db.kingdom_interior(chat,actor,request.match_info['town']))
+
     app.router.add_get('/api/kingdom/chats',chats)
+    app.router.add_get('/api/kingdom/interior/{town}',interior)
     app.router.add_get('/api/kingdom/world',world)
     app.router.add_post('/api/kingdom/world',world)
     app.router.add_post('/api/kingdom/activity',activity)

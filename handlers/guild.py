@@ -157,7 +157,7 @@ def create_guild_router(db,bot,username,enabled,publisher=None):
             if match:
                 contract=contract_by_code(match['code'])
                 nonce=hashlib.sha256(f'guild:{message.chat.id}:{message.message_id}'.encode()).hexdigest()
-                run=await db.guild_create(message.chat.id,message.from_user.id,contract,nonce)
+                run=await db.guild_create(message.chat.id,message.from_user.id,contract,nonce,city='starter')
                 # Re-delivery of an already published command never reposts it.
                 if run['invite']['posted']:await publisher.changed(run['id']);return
             else:run=await db.guild_current(message.chat.id,message.from_user.id)

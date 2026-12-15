@@ -1,0 +1,149 @@
+import json
+import secrets
+import unittest
+from unittest.mock import patch
+
+import arena_city_guilds as cities
+import arena_slave_guards as guards
+from arena_raid import raid_day
+from database import Database
+
+
+class CityAndGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.db=Database(':memory:')
+        await self.db.connect()
+        self.addAsyncCleanup(self.db.close)
+        for chat,title in ((-100,'Первый чат'),(-200,'Второй чат')):
+            await self.db.upsert_chat(chat,title)
+            for user in (10,20,30):
+                await self.db.upsert_user(chat,user,str(user),f'Игрок {user}')
+                self.db._add_francs_locked(chat,user,30000)
+        self.db.connection.commit()
+
+    async def town_action(self, actor, action, **data):
+        return await self.db.kingdom_action(-100,actor,dict(action=action,nonce=secrets.token_hex(16),
+                                                           confirm=True,**data))
+
+    async def guard_action(self, actor, action, **data):
+        return await guards.action(self.db,-100,actor,dict(action=action,nonce=secrets.token_hex(16),**data))
+
+    async def test_starter_is_neutral_named_after_chat_and_homes_are_unique(self):
+        world=await self.db.kingdom_view(-100,10)
+        self.assertEqual(world['starter_city']['name'],'Первый чат')
+        tile=next(t for t in world['tiles'] if t.get('starter'))
+        self.assertIsNone(tile['town'])
+        self.assertFalse(tile['can_found'])
+        self.assertFalse(tile['can_annex'])
+        await self.town_action(10,'city_home',town='starter',plot=3)
+        with self.assertRaisesRegex(ValueError,'занят'):
+            await self.town_action(20,'city_home',town='starter',plot=3)
+        await self.town_action(10,'city_home_style',town='starter',style='blue')
+        interior=await self.db.kingdom_interior(-100,20,'starter')
+        self.assertEqual(interior['homes'][2]['resident']['style'],'blue')
+        self.assertFalse(interior['homes'][2]['own'])
+
+    async def test_board_geography_and_shared_attempt_limits(self):
+        self.assertEqual(cities.region_at(12,8)['ranks'],'AS')
+        view=await self.db.guild_view(-100,10,city='starter')
+        self.assertTrue(all(c['rank'] in 'FED' for c in view['contracts']))
+        with self.assertRaises(ValueError):
+            await self.db.guild_create(-100,10,'s_hunt','impossible-s',city='starter')
+        run=await self.db.guild_create(-100,10,'f_hunt','ordinary-f',city='starter')
+        self.assertEqual(cities.quota(self.db,10,raid_day())['same'],5)
+        started=await self.db.guild_action(run['id'],10,'start',run['revision'])
+        self.assertEqual(started['status'],'active')
+        self.assertEqual((await self.db.guild_view(-200,10,city='starter'))['limits']['same'],4)
+        with patch('arena_guild.raid_day',return_value='2099-01-02'):
+            self.assertEqual((await self.db.guild_view(-200,10,city='starter'))['limits']['same'],5)
+
+    async def test_regional_board_requires_owner_and_upgrade_spends_city_budget(self):
+        from arena_kingdom_rules import initial
+        self.db.connection.execute('INSERT INTO kingdom_towns(id,chat,owner,name,q,r,data) VALUES(?,?,?,?,?,?,?)',
+            ('fort',-100,10,'Форт',12,7,json.dumps(initial(2_000_000_000))))
+        self.db.connection.execute("INSERT INTO kingdom_tiles VALUES(-100,12,7,'fort')")
+        self.db.connection.commit()
+        town=next(t for t in (await self.db.kingdom_view(-100,10))['towns'] if t['id']=='fort')
+        with self.assertRaisesRegex(ValueError,'не твоё'):
+            await self.town_action(20,'city_guild_build',town='fort',revision=town['revision'])
+        world=(await self.town_action(10,'budget_deposit',town='fort',revision=town['revision'],amount=10000))['view']
+        town=next(t for t in world['towns'] if t['id']=='fort')
+        await self.town_action(10,'city_guild_build',town='fort',revision=town['revision'])
+        local=await self.db.guild_view(-100,20,city='fort')
+        self.assertEqual(local['city']['ranks'],'AS')
+        self.assertTrue(all(c['rank'] in 'AS' for c in local['contracts']))
+        self.assertEqual(self.db.connection.execute("SELECT balance FROM kingdom_budgets WHERE town='fort'").fetchone()[0],5500)
+        await self.town_action(20,'city_home',town='fort',plot=1)
+        self.assertEqual((await self.db.guild_view(-100,20,city='fort'))['city']['tax_rate'],5)
+        self.assertEqual((await self.db.guild_view(-100,30,city='fort'))['city']['tax_rate'],10)
+        self.db.connection.execute("UPDATE city_invasions SET state='warning',deadline=1 WHERE town='fort'")
+        self.db.connection.commit()
+        observed=await self.db.kingdom_interior(-100,20,'fort')
+        self.assertEqual(observed['invasion']['state'],'occupied')
+        self.assertTrue(observed['homes'][0]['own'])
+        self.assertFalse((await self.db.guild_view(-100,20,city='fort'))['contracts'])
+        defense=await self.town_action(20,'city_defend',town='fort')
+        raid=self.db._raid_row_locked(defense['battle'])
+        fight=json.loads(raid['data_json'])
+        self.assertEqual(fight['city_invasion'],'fort')
+        self.assertEqual(set(fight['players']),{'20'})
+        fight.update(finished=True,won=True)
+        with self.db.connection:self.db._raid_finish_locked(raid,fight)
+        self.assertEqual((await self.db.kingdom_interior(-100,20,'fort'))['invasion']['state'],'quiet')
+
+    async def test_contract_uses_fixed_enemy_snapshot_and_escape_has_no_xp(self):
+        await self.guard_action(10,'guard_buy')
+        await self.db.arena_combat_settings(10, enabled=False)
+        row=await self.db.arena_wasteland(-100,10)
+        fight=json.loads(row['state_json'])
+        source=fight['guard_recruit']
+        fight['sides']['b']['hp']=1
+        fight['sides']['a']['hp']=1000
+        self.db.connection.execute('UPDATE arena_battles SET state_json=? WHERE token=?',(json.dumps(fight),row['token']))
+        self.db.connection.commit()
+        result=await self.db.arena_interactive_action(row['token'],10,row['revision'],'skill',guards.CONTRACT)
+        result_state=json.loads(result['state_json'])
+        self.assertEqual(result['status'],'finished',result_state.get('log'))
+        self.assertEqual(result_state['rewards'],{})
+        own=guards.public(self.db,-100,10)
+        self.assertEqual(own['contracts'],0)
+        self.assertEqual(own['guards'][0]['level'],source['level'])
+        self.db.connection.execute('INSERT INTO ownership(chat_id,slave_id,owner_id,acquired_at) VALUES(-100,20,10,1)')
+        self.db.connection.commit()
+        await self.guard_action(10,'guard_assign',guard=own['guards'][0]['id'],worker=20)
+        self.assertEqual(guards.public(self.db,-100,20)['escape']['guard']['level'],source['level'])
+        escape=await self.guard_action(20,'guard_escape')
+        row=self.db._arena_row_locked(escape['battle'])
+        state=json.loads(row['state_json'])
+        self.assertEqual(state['sides']['b']['class_id'],source['class_id'])
+        state.update(finished=True,winner='a')
+        from arena_unified_store import _save
+        with self.db.connection:_save(self.db,'battle',row,state)
+        self.assertIsNone(guards.ownership(self.db,-100,20))
+        self.assertTrue(state['escaped'])
+        self.assertEqual(state['rewards'],{})
+        self.assertTrue(guards.protected(self.db,-100,20))
+        self.assertEqual(self.db._force_enslave_locked(-100,20,10),'protected_slave')
+
+    async def test_ransom_is_optional_and_stale_price_cannot_charge(self):
+        self.db.connection.execute('INSERT INTO ownership(chat_id,slave_id,owner_id,acquired_at) VALUES(-100,20,10,1)')
+        self.db.connection.commit()
+        self.assertIsNone(guards.public(self.db,-100,20)['escape']['ransom'])
+        await self.guard_action(10,'guard_ransom',worker=20,price=120)
+        await self.guard_action(10,'guard_ransom',worker=20,price=140)
+        with self.assertRaisesRegex(ValueError,'Цена изменилась'):
+            await self.guard_action(20,'guard_pay_ransom',owner=10,acquired=1,price=120)
+        self.assertIsNotNone(guards.ownership(self.db,-100,20))
+        await self.guard_action(20,'guard_pay_ransom',owner=10,acquired=1,price=140)
+        self.assertIsNone(guards.ownership(self.db,-100,20))
+        self.assertEqual(self.db.connection.execute('SELECT balance FROM franc_balances WHERE chat_id=-100 AND user_id=10').fetchone()[0],30140)
+
+    def test_contract_probability_is_exact_at_threshold(self):
+        actor={'level':10}
+        enemy={'level':10,'hp':10,'stats':{'max_hp':100}}
+        self.assertEqual(guards.contract_chance(actor,enemy),100)
+        enemy['hp']=11
+        self.assertLess(guards.contract_chance(actor,enemy),100)
+        enemy['hp']=35
+        self.assertEqual(guards.contract_chance(actor,enemy),10)
+        self.assertEqual(guards.contract_chance({'level':15},enemy),45)

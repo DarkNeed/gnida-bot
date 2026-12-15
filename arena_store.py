@@ -68,6 +68,8 @@ def utc_timestamp() -> int:
 
 class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArenaMixin, CharacterMixin, ArenaQteMixin, RPMixin, GuildMixin, EquipmentMixin, KingdomMixin, NazarickDungeonMixin, ArenaCosmeticsMixin):
     def _connect_arena(self) -> None:
+        import arena_slave_guards
+        arena_slave_guards.connect(self)
         self._connect_qte()
         self._connect_rp()
         self._connect_guild()
@@ -1095,6 +1097,13 @@ class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArena
         if state.get("mirror_token"):
             self._mirror_finish_battle_locked(row, state)
             return
+        if state.get('guard_escape') or state.get('finish_reason')=='guard_recruited':
+            if state.get('guard_escape'):
+                from arena_slave_guards import finish_escape
+                finish_escape(self,row,state)
+            state['rewards']={}
+            self.connection.execute("UPDATE arena_battles SET status='finished' WHERE token=?",(row['token'],))
+            return
         winner = state["winner"]
         self._rating_finish_locked(row, state, utc_timestamp())
         if winner and row["escrow_a"] and row["escrow_b"]:
@@ -1393,8 +1402,11 @@ class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArena
             previous_class = None
             if previous:
                 old = self._arena_row_locked(previous)
-                if json.loads(old["state_json"] or "{}").get("mirror_token"):
+                old_state=json.loads(old["state_json"] or "{}")
+                if old_state.get("mirror_token"):
                     raise ValueError("Продолжайте зеркальный забег через его меню.")
+                if old_state.get('guard_escape') or old_state.get('finish_reason')=='guard_recruited':
+                    raise ValueError('Этот бой не открывает следующий этаж.')
                 if (
                     old["mode"] != "wasteland"
                     or old["a_character_slot"] != slot
@@ -1444,6 +1456,7 @@ class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArena
             enemy = enemy_source(source["level"] + floor - 1, previous_class, enabled_classes={k for k in FIGHTER_CLASSES if self._arena_class_enabled_locked(chat,k)})
             classes, skills = self._fighter_catalog_locked()
             state = create_battle_state(source, enemy, classes=classes, skills=skills, action_queue_version=True)
+            state['guard_recruit']=enemy
             # The owner can pilot a slave in PvE; the same 20% control penalty applies.
             if not personal and fighter != actor:
                 source["controlled"] = True

@@ -126,7 +126,7 @@ async def battle_view(db, row: dict, actor: int) -> dict:
             (row['a_fighter'],row['b_fighter'],*owners) if show_identity else (row['a_fighter'],row['b_fighter'])
         )
         for key, side in state["sides"].items():
-            side["name"] = names.get(key + "_fighter", "Боец")
+            side["name"] = (state.get('guard_escape',{}).get('name') if key=='b' else None) or names.get(key + "_fighter", "Боец")
             if show_identity:
                 owner = row[key + '_owner']
                 identity = arena_identity(owner, users.get(owner), 'battle', row['token'])
@@ -141,6 +141,7 @@ async def battle_view(db, row: dict, actor: int) -> dict:
             cls = classes.get(side["class_id"], classes["ragamuffin"])
             if row["mode"] == "wasteland" and key == "b":
                 prefix = (
+                    state["guard_escape"]["name"] if state.get("guard_escape") else
                     "Зеркальный босс"
                     if state.get("mirror_token") and state.get('mirror_boss',row['floor']==5)
                     else "Элитное отражение" if state.get('mirror_elite')
@@ -252,6 +253,11 @@ async def battle_view(db, row: dict, actor: int) -> dict:
                 )
             ):
                 side["skill_details"].append(asdict(skills["bum_punch"]))
+        if actor==row['a_owner'] and state.get('guard_recruit'):
+            from arena_slave_guards import quote
+            async with db._lock:
+                state['guard_contract']=quote(db,row['chat_id'],actor,state)
+        state.pop('guard_recruit',None)
         state["action_queue"] = direct_public_queue(state, skills)
         if state.get('unified_version') == 3:
             from arena_unified_queue import ready, public

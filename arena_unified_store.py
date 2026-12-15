@@ -20,6 +20,9 @@ def _save(db, scope, row, data):
         else:
             db._raid_save_locked(row, data)
         return
+    if data.get('guard_contract_result'):
+        from arena_slave_guards import account_capture
+        account_capture(db,row,data)
     if data.get('finished'):
         db._arena_finish_locked(row, data)
     db.connection.execute('UPDATE arena_battles SET state_json=?,revision=revision+1,deadline=? WHERE token=?',
@@ -94,6 +97,9 @@ def direct(db, row, actor, revision, sid, choice_id=None, target=None, *, interc
         item = db.connection.execute("SELECT * FROM arena_inventory WHERE chat_id=? AND owner_id=? AND kind='potion' AND content_id='healing'", (RPG_SCOPE, actor)).fetchone()
         if not item:raise ValueError('Нет зелья.')
         db._arena_consume_item_locked(item)
+    if sid=='guard_contract':
+        from arena_slave_guards import validate
+        validate(db,row,actor,key,data,target)
     if sid == 'casino_all_in' and not data['sides'][key].get('rp_sandbox'):
         from arena_casino_chance import native_roulette
         native_roulette(db, 'battle', row['token'], actor)

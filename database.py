@@ -2037,6 +2037,9 @@ class Database(MessageActivityMixin, LeaderboardsMixin, TransferBatchMixin, Depo
                 )
             return outcome, affected
 
+        from arena_slave_guards import protected
+        if protected(self,chat_id,loser_id):
+            return finish('no_reward',loser_id)
         winner_owner = self.connection.execute(
             "SELECT owner_id FROM ownership WHERE chat_id=? AND slave_id=?",
             (chat_id, winner_id),
@@ -2173,7 +2176,8 @@ class Database(MessageActivityMixin, LeaderboardsMixin, TransferBatchMixin, Depo
     def _force_enslave_locked(self, chat_id: int, slave_id: int, owner_id: int) -> str:
         if not self._feature_enabled_locked(chat_id, 'slavery'):
             return 'module_disabled'
-        if self._npc_reserved_locked(chat_id,slave_id):
+        from arena_slave_guards import protected
+        if protected(self,chat_id,slave_id) or self._npc_reserved_locked(chat_id,slave_id):
             return 'protected_slave'
         if slave_id == owner_id:
             return "self"

@@ -28,13 +28,15 @@ def register_guild(app,db,bot,actor_key,require_member,read_member,publisher=Non
     async def board(request):
         chat=int(request.query.get('chat','0'));actor=request[actor_key]
         await authorize(chat,actor)
-        return web.json_response(await db.guild_view(chat,actor))
+        return web.json_response(await db.guild_view(chat,actor,request.query.get('city','starter')))
 
     async def create(request):
         body=await request.json();actor=request[actor_key]
         if not isinstance(body,dict):raise ValueError('Некорректный запрос.')
         chat=body.get('chat');await authorize(chat,actor,True)
-        return web.json_response(await db.guild_create(chat,actor,body.get('contract'),body.get('nonce')))
+        city=body.get('city','starter')
+        if not isinstance(city,str) or len(city)>40:raise ValueError('Некорректная городская гильдия.')
+        return web.json_response(await db.guild_create(chat,actor,body.get('contract'),body.get('nonce'),city=city))
 
     async def run(request):
         actor=request[actor_key];ident=request.match_info['id']
@@ -78,7 +80,7 @@ def register_guild(app,db,bot,actor_key,require_member,read_member,publisher=Non
         if not isinstance(body,dict):raise ValueError('Некорректный запрос.')
         chat=body.get('chat');await authorize(chat,actor,True)
         await db.guild_buy(chat,actor,body.get('item'),body.get('nonce'))
-        return web.json_response(await db.guild_view(chat,actor))
+        return web.json_response(await db.guild_view(chat,actor,body.get('city','starter')))
 
     app.router.add_get('/api/guild/chats',chats)
     app.router.add_get('/api/guild/board',board)

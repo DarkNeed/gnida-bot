@@ -13,6 +13,7 @@ from arena_guild_rules import (RANKS, DAILY_FULL_REWARDS, RUN_SECONDS, LOBBY_SEC
     CONTRACTS, MONSTERS, BIOMES, SUPPLIES, EVENTS, make_map, mob_templates,
     calibration_rank, fingerprint, art, INVITE_COOLDOWN)
 from arena_raid import raid_day, RAID_ROUND_SECONDS
+import arena_city_guilds as cities
 
 
 class GuildMixin:
@@ -59,6 +60,7 @@ class GuildMixin:
                 claim_until INTEGER NOT NULL DEFAULT 0, published_revision INTEGER NOT NULL DEFAULT -1,
                 signature TEXT NOT NULL DEFAULT '', retry_at INTEGER NOT NULL DEFAULT 0);
         ''')
+        cities.connect(self)
 
     def _guild_hunter_locked(self, actor):
         self.connection.execute('INSERT OR IGNORE INTO guild_hunters(actor_id) VALUES(?)', (actor,))
@@ -137,13 +139,14 @@ class GuildMixin:
             return c
         raise ValueError('Заказ не найден.')
 
-    async def guild_create(self, chat, actor, contract_id, nonce):
+    async def guild_create(self, chat, actor, contract_id, nonce, *, city=None, survey=False):
         if not isinstance(nonce,str) or not 8<=len(nonce)<=80:raise ValueError('Нужен уникальный номер запроса.')
         async with self._lock:
             with self.connection:
                 self._require_feature_locked(chat,'arena');self._guild_expire_locked()
                 if not self.connection.execute('SELECT 1 FROM users WHERE chat_id=? AND user_id=?',(chat,actor)).fetchone():raise ValueError('Этот чат недоступен.')
-                mark=fingerprint((chat,contract_id));old=self.connection.execute('SELECT * FROM guild_requests WHERE actor_id=? AND nonce=?',(actor,nonce)).fetchone()
+                mark=fingerprint((chat,contract_id,city)) if city is not None else fingerprint((chat,contract_id))
+                old=self.connection.execute('SELECT * FROM guild_requests WHERE actor_id=? AND nonce=?',(actor,nonce)).fetchone()
                 if old:
                     if old['fingerprint']!=mark:raise ValueError('Этот номер запроса использован для другого заказа.')
                     return self._guild_public_locked(self._guild_row_locked(old['run_id']),actor)
@@ -152,10 +155,18 @@ class GuildMixin:
                 if self._arena_busy_locked(chat,actor):raise ValueError('Сначала заверши текущий бой или поход.')
                 self._arena_require_choice_locked(chat,actor,True)
                 now=int(time.time());ident=secrets.token_urlsafe(12)
+                day=raid_day(now)
+                local=city is not None and not contract.get('calibration')
+                if local:
+                    cities.check_quota(self,actor,day,contract)
+                    if not survey and not cities.remaining(self,cities.board_info(self,chat,city),chat,day,contract_id,now):
+                        raise ValueError('Этот заказ отсутствует на доске или уже разобран.')
                 data=dict(contract=contract,nodes=[],position=None,pending=None,votes={},vote_deadline=0,
                     players={},battle=None,finds=0,history=['Заказ принят. Соберите отряд или начните в одиночку.'],supplies_used={},revealed=False)
+                if local:data['city_board']=city
                 self.connection.execute('INSERT INTO guild_runs VALUES(?,?,?,?,0,?,?,?)',
-                    (ident,chat,actor,'lobby',now,now+LOBBY_SECONDS,json.dumps(data,ensure_ascii=False)))
+                    (ident,chat,actor,'lobby',now,now+(600 if local else LOBBY_SECONDS),json.dumps(data,ensure_ascii=False)))
+                if local:self.connection.execute('INSERT INTO city_guild_passes VALUES(?,?,?,?,?)',(ident,chat,city,day,contract_id))
                 self.connection.execute('INSERT INTO guild_members VALUES(?,?)',(ident,actor))
                 self.connection.execute('INSERT INTO guild_requests VALUES(?,?,?,?)',(actor,nonce,mark,ident))
                 return self._guild_public_locked(self._guild_row_locked(ident),actor)
@@ -177,6 +188,8 @@ class GuildMixin:
             members.append(dict(actor_id=user,fighter_id=user,personal=True,slave_owner=user))
         # Snapshot canonical sources exactly once; room transitions never refill.
         from arena_raid_engine import create_raid_state
+        now=int(time.time())
+        cities.start(self,row,now,raid_day(now))
         classes,skills=self._fighter_catalog_locked()
         fighters=create_raid_state(members,sources,classes,skills,'iron')['players']
         for key,p in fighters.items():
@@ -186,7 +199,8 @@ class GuildMixin:
         d['players']=fighters;d['sources']=sources;d['nodes']=make_map(c,secrets.randbits(64));d['cult_activity_started']=time.time()
         d['position']='start' if c['kind']=='dungeon' else None
         row['status']='active';row['expires']=int(time.time())+RUN_SECONDS
-        d['history'].append('Поход начат без ограничения попыток. Полная награда засчитывается только при победе. Снимки персонажей сохранены; здоровье между комнатами не восстанавливается автоматически.')
+        d['history'].append(('Дневная попытка списана. ' if d.get('city_board') else 'Поход начат. ')+
+            'Полная награда засчитывается только при победе. Снимки персонажей сохранены; здоровье между комнатами не восстанавливается автоматически.')
         if c['kind']!='dungeon':self._guild_enter_locked(row,'boss')
 
     def _guild_battle_locked(self,row,node):
@@ -345,7 +359,7 @@ class GuildMixin:
 
     def _guild_settle_locked(self,row,won,reason,retreat=False):
         if row['status']!='active':return
-        d=row['data'];c=d['contract'];results={}
+        d=row['data'];c=d['contract'];results={};city_total=0
         cult_party = tuple(int(key) for key, p in d['players'].items()
                            if not p.get('withdrawn') and not p.get('reward_blocked') and p.get('missed', 0) < 3)
         for actor in row['members']:
@@ -405,13 +419,26 @@ class GuildMixin:
             h['peak_rank']=max(h['peak_rank'],h['rank'])
             self.connection.execute('''UPDATE guild_hunters SET rank=?,reputation=?,peak_rank=?,wins=?,losses=?,dungeons=?,streak=?,rank_wins=?,clearance=? WHERE actor_id=?''',
                 tuple(h[k] for k in ('rank','reputation','peak_rank','wins','losses','dungeons','streak','rank_wins','clearance'))+(actor,))
+            commission=0
+            city=d.get('city_board')
+            if success and francs and city and city not in (cities.STARTER,'survey'):
+                commission=francs*d.get('city_tax_rates',{}).get(str(actor),10)//100
+                city_total+=commission
+                francs-=commission
             if francs:self._add_francs_locked(row['chat_id'],actor,francs)
             result=dict(won=success,francs=francs,loot=loot,equipment_loot=equipment_loot,reward_mode=reward_mode,
                 full_reward=bool(success and full),reward_day=reward_mode['day'],reputation=reputation,rank=RANKS[h['rank']],rank_before=RANKS[rank_before])
+            if commission:result['city_commission']=commission
             if success and full and not c.get('calibration'):
                 result['cult_contribution'] = self._cult_award_locked(row['chat_id'], actor, 'guild',
                     started=d.get('cult_activity_started', row['created']), party=cult_party)
             self.connection.execute('INSERT INTO guild_settlements VALUES(?,?,?)',(row['id'],actor,json.dumps(result,ensure_ascii=False)));results[str(actor)]=result
+        if city_total:
+            from arena_kingdom_finance import credit
+            town=self._kingdom_row_locked(d['city_board'])
+            if town['chat']==row['chat_id']:
+                credit(self,town,city_total)
+                self._kingdom_save_locked(town)
         row['status']='completed' if won else 'retreated' if retreat else 'failed'
         d.update(results=results,reason=reason,battle=None,pending=None,votes={},vote_deadline=0)
         d['history'].append(reason);self._guild_save_locked(row)
@@ -449,7 +476,9 @@ class GuildMixin:
                     if actor in row['members']:return self._guild_public_locked(row,actor)
                     if len(row['members'])>=3:raise ValueError('Все места заняты.')
                     if d['contract'].get('calibration'):raise ValueError('Квалификация — одиночное испытание.')
-                    self._guild_require_rank_locked(actor,d['contract'])
+                    if d.get('city_board'):
+                        cities.check_quota(self,actor,raid_day(),d['contract'])
+                    else:self._guild_require_rank_locked(actor,d['contract'])
                     if self._arena_busy_locked(row['chat_id'],actor):raise ValueError('Ты уже занят другим боем или походом.')
                     self._arena_require_choice_locked(row['chat_id'],actor,True)
                     self.connection.execute('INSERT INTO guild_members VALUES(?,?)',(ident,actor));row['members'].append(actor)
@@ -499,6 +528,7 @@ class GuildMixin:
         last_posted=self.connection.execute('''SELECT MAX(i.last_posted) FROM guild_invites i JOIN guild_runs r ON r.id=i.run_id
             WHERE r.chat_id=? AND r.leader=?''',(row['chat_id'],row['leader'])).fetchone()[0] or 0
         return dict(id=row['id'],chat_id=row['chat_id'],leader=row['leader'],status=row['status'],revision=row['revision'],
+            city_board=d.get('city_board'),
             invite=dict(posted=bool(invite and invite['message_id']),available_at=last_posted+INVITE_COOLDOWN if last_posted else 0),
             expires=row['expires'],server_time=int(time.time()),contract=d['contract'],members=members,nodes=nodes,
             position=d['position'],pending=pending,battle=d['battle'],finds=d['finds'],votes=d['votes'],vote_deadline=d['vote_deadline'],
@@ -572,7 +602,7 @@ class GuildMixin:
                 return [r['run_id'] for r in self.connection.execute('''SELECT i.run_id FROM guild_invites i JOIN guild_runs r ON r.id=i.run_id
                     WHERE i.message_id IS NOT NULL AND i.published_revision<>r.revision AND i.retry_at<=? ORDER BY i.retry_at,r.created LIMIT 30''',(int(time.time()),))]
 
-    async def guild_view(self,chat,actor):
+    async def guild_view(self,chat,actor,city=None):
         async with self._lock:
             with self.connection:
                 self._guild_expire_locked();h=self._guild_hunter_locked(actor);profile=self._arena_profile_locked(chat,actor,True)
@@ -583,11 +613,23 @@ class GuildMixin:
                     FROM guild_hunters h ORDER BY rank DESC,reputation DESC,wins DESC,actor_id LIMIT 30''').fetchall()
                 history=self.connection.execute('''SELECT r.id,r.status,r.data_json FROM guild_runs r JOIN guild_members m ON m.run_id=r.id
                     WHERE m.actor_id=? AND r.status NOT IN ('lobby','active') ORDER BY r.created DESC LIMIT 10''',(actor,)).fetchall()
+                now=int(time.time());day=raid_day(now);local=cities.board_info(self,chat,city) if city is not None else None
+                if local:local['tax_rate']=cities.tax_rate(self,chat,actor,city)
+                limits=cities.quota(self,actor,day) if local else None
+                available=[]
+                for c in CONTRACTS.values():
+                    idx=RANKS.index(c['rank'])
+                    entry=dict(c,locked=idx>h['rank']+1,reward_preview=self._guild_reward_preview_locked(actor,c))
+                    if local:
+                        if not cities.stock(local,chat,day,c['id']):continue
+                        left=cities.remaining(self,local,chat,day,c['id'],now)
+                        entry.update(remaining=left,locked=not left or idx>h['rank'] or not limits['same' if idx==h['rank'] else 'lower'])
+                    available.append(entry)
                 return dict(actor_id=actor,chat_id=chat,hunter=dict(h,rank_name=RANKS[h['rank']],peak_rank_name=RANKS[h['peak_rank']],
                     calibration_rank=calibration_rank(profile['level']) if not(h['calibrated'] or h['wins'] or h['losses']) else None),
                     daily=self._guild_reward_preview_locked(actor),
                     francs=money['balance'] if money else 0,ranks=RANKS,biomes=BIOMES,
-                    contracts=[dict(c,locked=RANKS.index(c['rank'])>h['rank']+1,reward_preview=self._guild_reward_preview_locked(actor,c)) for c in CONTRACTS.values()],
+                    contracts=available,city=local,city_boards=cities.boards(self,chat) if local else [],limits=limits,
                     monsters=[dict(id=k,sprite=art(k),**m) for k,m in MONSTERS.items()],shop=[dict(id=k,**s,locked=RANKS.index(s['rank'])>h['rank']) for k,s in SUPPLIES.items()],
                     bag={r['item']:r['quantity'] for r in self.connection.execute('SELECT * FROM guild_bag WHERE actor_id=?',(actor,))},
                     active=self._guild_public_locked(self._guild_row_locked(current['id']),actor) if current else None,

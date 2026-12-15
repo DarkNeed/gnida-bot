@@ -171,7 +171,9 @@ class GuildTests(unittest.IsolatedAsyncioTestCase):
             headers={'X-Telegram-Init-Data':signed(10,int(time.time()))}
             res=await client.get('/api/guild/board?chat=-999',headers=headers);self.assertEqual(res.status,400)
             res=await client.get('/api/guild/board?chat=-100',headers=headers);self.assertEqual(res.status,200)
-            res=await client.post('/api/guild/runs',headers=headers,json=dict(chat=-100,contract='c_hunt',nonce='api-create-one',actor=30))
+            res=await client.post('/api/guild/runs',headers=headers,json=dict(chat=-100,contract='c_hunt',nonce='api-out-of-stock'))
+            self.assertEqual(res.status,400)
+            res=await client.post('/api/guild/runs',headers=headers,json=dict(chat=-100,contract='f_hunt',nonce='api-create-one',actor=30))
             self.assertEqual(res.status,200);run=await res.json();self.assertEqual(run['leader'],10)
             res=await client.post('/api/guild/runs/'+run['id'],headers={'X-Telegram-Init-Data':signed(20,int(time.time()))},json=dict(action='start',revision=run['revision']))
             self.assertEqual(res.status,400)

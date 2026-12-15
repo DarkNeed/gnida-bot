@@ -695,8 +695,9 @@ function renderActions(){
   const panel=document.getElementById("panel");
   if(st.finished){
     const winner=st.winner?st.sides[st.winner].name:"";
-    panel.innerHTML='<div class="battlelog">'+(winner?"Победа: "+esc(winner):"Ничья")+'<div class="muted">Опыт: '+Object.values(st.rewards||{}).join(" / ")+' XP'+(st.payout?" · Приз "+st.payout+" ₣":"")+'</div></div>'+
-      (st.mirror_token?(current.actor_id===st.sides.a.controller_id?button("Итоги / продолжить забег","mirror:"+st.mirror_token,"primary"):""):current.mode==="wasteland"&&st.winner==="a"?button("Следующий этаж","next","primary"):"");
+    const guardResult=st.finish_reason==='guard_recruited'||st.guard_escape;
+    panel.innerHTML='<div class="battlelog">'+(st.finish_reason==='guard_recruited'?'Страж принят':st.escaped?'Побег удался. Ты свободен.':winner?"Победа: "+esc(winner):"Ничья")+'<div class="muted">'+(guardResult?'Без наград арены':'Опыт: '+Object.values(st.rewards||{}).join(" / ")+' XP'+(st.payout?" · Приз "+st.payout+" ₣":""))+'</div></div>'+
+      (guardResult?button('К рабам и стражам','guard-holdings','primary'):st.mirror_token?(current.actor_id===st.sides.a.controller_id?button("Итоги / продолжить забег","mirror:"+st.mirror_token,"primary"):""):current.mode==="wasteland"&&st.winner==="a"?button("Следующий этаж","next","primary"):"");
     if(current.actor_id===st.sides.a.controller_id)panel.innerHTML+=petRewards(st.pet_rewards);
     if(st.rating_result){const r=st.rating_result;panel.innerHTML+='<div class="note"><b>Рейтинг · '+esc(r.season)+'</b><p>'+esc(r.reason)+'</p>'+['a','b'].map(k=>'<p>'+esc(st.sides[k].name)+': <b>'+r.ratings[k]+'</b> ('+(r.deltas[k]>=0?'+':'')+r.deltas[k]+')</p>').join('')+'</div>';}
     for(const k of ["a","b"])document.getElementById("sprite-"+k).classList.toggle("defeated",st.sides[k].hp===0);
@@ -709,7 +710,12 @@ function renderActions(){
     const m=side.mechanics||{};
     if(m.enemy_prescript)panel.innerHTML+='<p class="note">Предписание противника: <b>'+(m.enemy_prescript.allowed_names||[side.enemy_prescript_name||m.enemy_prescript.skill_id]).map(esc).join(' / ')+'</b>. Другое действие или пропуск: до '+esc(m.enemy_prescript.penalty)+' энергии штрафа. Зелье не расходует предписание.</p>';
     if(side.mirror_gift_details?.length)panel.innerHTML+='<details><summary>Дары зеркала · '+side.mirror_gift_details.length+'</summary>'+side.mirror_gift_details.map(g=>'<p class="muted"><b>'+esc(g.name)+'</b> · '+esc(g.description)+'</p>').join('')+'</details>';
-    if(side.can_use_potion&&!side.potion_used)panel.innerHTML+='<div class="row" style="margin-top:8px">'+button("Зелье · 30% HP","potion","small")+'</div>';
+    if(st.guard_contract){
+      const g=st.guard_contract,available=g.quantity>0&&g.used<g.slots&&!g.spent;
+      panel.innerHTML+='<details class="note"><summary>Предметы</summary><p>Контракт стража · '+g.quantity+' шт. · шанс '+g.chance+'%</p>'
+        +(available?button('Предложить контракт','guard-contract','small'):'<small>'+(g.spent?'Попытка уже использована.':g.used>=g.slots?'Нет свободного слота.':'Купить можно в меню рабов.')+'</small>')
+        +(side.can_use_potion&&!side.potion_used?button("Зелье · 30% HP","potion","small"):'')+'</details>';
+    }else if(side.can_use_potion&&!side.potion_used)panel.innerHTML+='<div class="row" style="margin-top:8px">'+button("Зелье · 30% HP","potion","small")+'</div>';
   }else{
     panel.innerHTML='<div class="battlelog">'+(current.own_side||current.consent_side?"Ход соперника…":"Ты наблюдаешь за боем.")+'<div class="muted">'+esc(st.log.at(-1)?.text||"Первый ход скоро начнётся.")+'</div></div>';
   }
@@ -1294,11 +1300,13 @@ async function arenaMenuRequest(path,body){
   app.dataset.arenaRequest='1';
   try{return await api(path,body);}finally{delete app.dataset.arenaRequest;}
 }
-async function openHoldings(selectedChat=chat){
+async function openHoldings(selectedChat=chat,initialTab){
   window.ArenaQTEWatch?.close();
   closeEffect();closeStats();closeRaidDetails();current=null;raidCurrent=null;token='';page='holdings';
   audio.scene('menu');
-  await window.HoldingsApp.open({app,api,chat:selectedChat,demo,onArena:async id=>{chat=id;page='personal';if(demo)startDemoMenu();else await openMenu();}});
+  await window.HoldingsApp.open({app,api,chat:selectedChat,demo,initialTab,
+    onBattle:async id=>{token=id;await applyBattle(await api('/api/battle/'+id));},
+    onArena:async id=>{chat=id;page='personal';if(demo)startDemoMenu();else await openMenu();}});
 }
 async function openRP(selectedChat=null){
   window.ArenaQTEWatch?.close();closeEffect();closeStats();closeRaidDetails();
@@ -1307,10 +1315,10 @@ async function openRP(selectedChat=null){
     try{raidScreen(await api('/api/raid/'+id));}catch(error){toast(error.message);await openRP(selectedChat);}
   }});
 }
-async function openGuild(selectedChat=null,runId='',boardOnly=false,gearShop=false){
+async function openGuild(selectedChat=null,runId='',boardOnly=false,gearShop=false,city){
   window.ArenaQTEWatch?.close();closeEffect();closeStats();closeRaidDetails();
   current=null;raidCurrent=null;mirrorRun=null;token='';page='guild';audio.scene('menu');
-  await window.GuildApp.open({app,chat:selectedChat,runId,boardOnly,gearShop,toast,initData:tg?.initData||'',
+  await window.GuildApp.open({app,chat:selectedChat,runId,boardOnly,gearShop,city,toast,initData:tg?.initData||'',
     onEquipment:async (id,runId,backToGear)=>openEquipment(id,()=>openGuild(id,runId||'',false,!!backToGear)),
     onRaid:async id=>{try{raidScreen(await api('/api/raid/'+id));}catch(error){toast(error.message);await openGuild(selectedChat,runId);}},
     onArena:async id=>{if(id){chat=id;page='personal';await openMenu();}}});
@@ -1325,7 +1333,7 @@ async function openKingdom(selectedChat=null){
   window.ArenaQTEWatch?.close();closeEffect();closeStats();closeRaidDetails();
   current=null;raidCurrent=null;mirrorRun=null;token='';page='kingdom';audio.scene('menu');
   await window.KingdomApp.open({app,chat:selectedChat,toast,initData:tg?.initData||'',
-    onGuild:async(id,run)=>openGuild(id,run),
+    onGuild:async(id,run,city)=>openGuild(id,run,false,false,city),
     onRaid:async id=>{try{raidScreen(await api('/api/raid/'+id));}catch(error){toast(error.message);await openKingdom(selectedChat);}},
     onArena:async id=>{if(id){chat=id;page='personal';await openMenu();}}});
 }
@@ -1398,6 +1406,8 @@ app.addEventListener("click",async event=>{
   if(["accept","cancel","refuse","consent"].includes(cmd)){await action(cmd);return;}
   if(cmd==="select"||cmd==="selected"){await action("select",{fighter:Number(arg),controlled:document.getElementById("control").checked});return;}
   if(cmd==="potion"||cmd==="surrender"){await action("skill",{skill:cmd});return;}
+  if(cmd==='guard-contract'){await action('skill',{skill:'guard_contract'});return;}
+  if(cmd==='guard-holdings'){await openHoldings(current?.chat_id||chat,'people');return;}
   if(cmd==='holdings'){await openHoldings();return;}
   if(cmd==='equipment'){await openEquipment();return;}
   if(cmd==='kingdom'){await openKingdom(chat);return;}

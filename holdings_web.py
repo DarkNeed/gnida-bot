@@ -49,6 +49,10 @@ def register_holdings(app, db, bot, actor_key, require_member, int_field):
         body=await request.json()
         if not isinstance(body,dict):raise ValueError('Некорректный запрос.')
         kind=body.get('action');notice=''
+        if isinstance(kind,str) and kind.startswith('guard_'):
+            from arena_slave_guards import action as guard_action
+            result=await guard_action(db,chat,actor,body)
+            return web.json_response(dict(**result,holdings=await db.holdings_view(chat,actor)))
         if isinstance(kind,str) and kind.startswith('protection_'):
             result=await db.protection_action(chat,actor,body)
             return web.json_response(dict(**result,holdings=await db.holdings_view(chat,actor)))

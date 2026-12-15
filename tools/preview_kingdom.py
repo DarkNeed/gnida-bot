@@ -19,6 +19,7 @@ from arena_web import ROOT
 from arena_kingdom_rules import HOUR, DAY, INCIDENTS
 from arena_kingdom_war import initialize as military_initialize, new_unit
 from arena_kingdom_time import MSK
+from arena_kingdom_estate import initialize as estate
 import arena_kingdom_finance as finance
 
 
@@ -28,6 +29,10 @@ async def application():
     mock=patch('arena_kingdom.kingdom_now',side_effect=lambda:clock[0]);mock.start()
     async def stop(_):mock.stop()
     app.on_cleanup.append(stop)
+    async def found(chat,actor,q,name):
+        # Place scripted towns before the first random camp wave in the demo.
+        with patch('arena_kingdom_camps.advance'):
+            await db.kingdom_action(chat,actor,dict(action='found',q=q,r=5,name=name,confirm=True,nonce=secrets.token_hex(16)))
     await db.upsert_chat(-200,'Южные пределы · другая карта')
     for actor in (10,20,30,40):
         if actor==40:
@@ -39,7 +44,7 @@ async def application():
         db._add_francs_locked(-200,actor,200000)
     db.connection.execute('UPDATE guild_hunters SET rank=5,peak_rank=5 WHERE actor_id=20');db.connection.commit()
     for actor,q,name in ((10,6,'Чёрный тракт'),(20,11,'Воронья гавань')):
-        await db.kingdom_action(CHAT,actor,dict(action='found',q=q,r=5,name=name,confirm=True,nonce=secrets.token_hex(16)))
+        await found(CHAT,actor,q,name)
         raw=db.connection.execute('SELECT id FROM kingdom_towns WHERE chat=? AND owner=?',(CHAT,actor)).fetchone()
         row=db._kingdom_row_locked(raw['id']);d=row['data']
         d['resources'].update(food=650,wood=640,stone=590)
@@ -68,7 +73,7 @@ async def application():
     for actor,q,name in ((10,6,'Северный дозор'),(20,11,'Бархатная корона')):
         await db.upsert_user(-300,actor,str(actor),'Правитель '+str(actor))
         db._add_francs_locked(-300,actor,1000000);db.connection.commit()
-        await db.kingdom_action(-300,actor,dict(action='found',q=q,r=5,name=name,confirm=True,nonce=secrets.token_hex(16)))
+        await found(-300,actor,q,name)
         raw=db.connection.execute('SELECT id FROM kingdom_towns WHERE chat=-300 AND owner=?',(actor,)).fetchone()
         row=db._kingdom_row_locked(raw['id']);d=row['data']
         row['description']='Соседняя пограничная земля 8:4. Столицу захватить нельзя.'
@@ -90,16 +95,23 @@ async def application():
         await db.upsert_user(-400,actor,str(actor),'Правитель '+str(actor));db._add_francs_locked(-400,actor,200000)
     db.connection.commit()
     for actor,q,name in ((10,6,'Монетный берег'),(20,11,'Город поборов')):
-        await db.kingdom_action(-400,actor,dict(action='found',q=q,r=5,name=name,confirm=True,nonce=secrets.token_hex(16)))
+        await found(-400,actor,q,name)
         ident=db.connection.execute('SELECT id FROM kingdom_towns WHERE chat=-400 AND owner=?',(actor,)).fetchone()['id']
         row=db._kingdom_row_locked(ident);d=row['data'];d.update(stage=2,population=100,order=80 if actor==10 else 35,
             founded_at=clock[0]-30*DAY,next_event=clock[0]+365*DAY,event=None)
         d['buildings'].update(hall=3,farm=3,sawmill=2,quarry=2,barracks=2,warehouse=2)
+        estate(d).update(style='frontier' if actor==10 else 'gothic')
         d['resources'].update(food=1500,wood=800,stone=800)
         finance.credit(db,row,5000);db._kingdom_save_locked(row);db.connection.commit()
-        await db.kingdom_action(-400,actor,dict(action='tax_activate',town=ident,revision=row['revision'],confirm=True,nonce=secrets.token_hex(16)))
+        with patch('arena_kingdom_camps.advance'):
+            await db.kingdom_action(-400,actor,dict(action='tax_activate',town=ident,revision=row['revision'],confirm=True,nonce=secrets.token_hex(16)))
         if actor==20:
             row=db._kingdom_row_locked(ident);row['data']['finance']['rate']='extortion';db._kingdom_save_locked(row);db.connection.commit()
+    db.connection.executemany('INSERT INTO city_homes(chat,actor,town,plot,style) VALUES(?,?,?,?,?)',(
+        (-400, 10, 'starter', 1, 'wood'),
+        (-400, 20, 'starter', 2, 'stone'),
+        (-400, 30, 'starter', 3, 'blue'),
+    ))
     for raw in db.connection.execute('SELECT id FROM kingdom_towns WHERE chat<>-400').fetchall():
         row=db._kingdom_row_locked(raw['id']);finance.credit(db,row,300000);db._kingdom_save_locked(row)
     db.connection.commit()

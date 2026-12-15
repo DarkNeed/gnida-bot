@@ -159,7 +159,9 @@ def submit(data, key, sid, target, skills, *, ident=None, timeout=False):
     if team(target) == team(key):
         raise ValueError('Выбери живого противника.')
     actor = fighters[key]
-    if sid == 'defend' or sid == 'potion' or sid.startswith('chaplain_anchor:'):
+    if sid in ('defend','potion','guard_contract') or sid.startswith('chaplain_anchor:'):
+        if sid=='guard_contract' and (not data.get('guard_recruit') or key!='a' or target!='b' or data.get('guard_contract_result')):
+            raise ValueError('Контракт недоступен.')
         if sid.startswith('chaplain_anchor:'):
             from arena_chaplain import validate_anchor
             validate_anchor(data, sid)
@@ -431,6 +433,13 @@ def _settle_group(data, skills, rng):
             if any(e['kind'] == 'stun' for e in f['effects']):
                 _tick(f)
                 _log(data, key, key, 'Ошеломление: каст сорван.', damage=0, hit=False)
+            elif event['skill']=='guard_contract':
+                from arena_slave_guards import resolve
+                record_action(f,None)
+                _tick(f)
+                if f['hp']>0:
+                    _log(data,key,event['target'],resolve(data,target,rng),skill='guard_contract',damage=0)
+                    if data.get('finished'):break
             elif event['skill'] in ('defend', 'potion'):
                 record_action(f, None)
                 if event['skill'] == 'potion':
