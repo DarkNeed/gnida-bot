@@ -2,10 +2,10 @@
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
 let input='';process.stdin.on('data',data=>input+=data);process.stdin.on('end',async()=>{
  const view=JSON.parse(input),source=fs.readFileSync('webapp/kingdom.js','utf8');
- async function start({chat=-100,value=view,error=false}={}){
+ async function start({chat=-100,value=view,error=false,interior=null}={}){
   const app={innerHTML:'',events:{},addEventListener(type,fn){this.events[type]=fn;},querySelector(){return null;}};
   const sandbox={window:{},console,AbortController,crypto:require('node:crypto').webcrypto,setInterval:()=>1,clearInterval(){},document:{hidden:false},
-   fetch:async path=>({ok:!error,json:async()=>error?{error:'API <сломалось>'}:path==='/api/kingdom/chats'?{chats:[{chat_id:-100,title:'Наш чат'}]}:structuredClone(value)})};
+   fetch:async path=>({ok:!error,json:async()=>error?{error:'API <сломалось>'}:path==='/api/kingdom/chats'?{chats:[{chat_id:-100,title:'Наш чат'}]}:structuredClone(path.startsWith('/api/kingdom/interior/')?interior:value)})};
   vm.createContext(sandbox);for(const file of ['kingdom-map','kingdom-army','kingdom-diplomacy','kingdom-budget'])vm.runInContext(fs.readFileSync('webapp/'+file+'.js','utf8'),sandbox);vm.runInContext(source,sandbox);await sandbox.window.KingdomApp.open({app,chat,initData:'test'});
   return {app,click:action=>app.events.click({target:{closest:selector=>selector==='[data-k]'?{dataset:{k:action},disabled:false}:null}})};
  }
@@ -30,8 +30,22 @@ let input='';process.stdin.on('data',data=>input+=data);process.stdin.on('end',a
   await owner.click('tab:wars');assert(owner.app.innerHTML.includes('Корона остаётся'));assert(owner.app.innerHTML.includes('Оборонительная тактика'));assert(!owner.app.innerHTML.includes('NaN'));
   await owner.click('tab:events');
   const novice=structuredClone(view);novice.towns.forEach(t=>t.own=false);novice.eligibility.allowed=false;novice.eligibility.level=7;
-  const locked=await start({value:novice});assert(locked.app.innerHTML.includes('7/15 · уровень'));
-  assert(locked.app.innerHTML.includes('<span>От героя</span><span>к правителю.</span>'));
+  const locked=await start({value:novice});assert(locked.app.innerHTML.includes('ЖИЗНЬ ПОСЕЛЕНЦА'));
+  assert(!locked.app.innerHTML.includes('section:military'));
+  assert(!locked.app.innerHTML.includes('7/15 · уровень'));
+  await locked.click('founding');assert(locked.app.innerHTML.includes('7/15 · уровень'));
+  const town=view.towns.find(t=>t.own),homes=Array.from({length:20},(_,i)=>({plot:i+1,own:i===19,resident:i===19?{name:'Житель',style:'stone'}:null}));
+  novice.home={town:town.id,plot:20};
+  const expanded={id:town.id,name:town.name,homes,neutral:false,own:false,housing:{stage:3,expansion_cost:null}};
+  const resident=await start({value:novice,interior:expanded});
+  await resident.click('cityhome:'+town.id);
+  assert.equal((resident.app.innerHTML.match(/data-k="cityfocus:/g)||[]).length,23);
+  assert.match(resident.app.innerHTML,/data-k="cityfocus:20"[^>]+aria-pressed="true"/);
+  assert(!resident.app.innerHTML.includes('data-k="cityexpand"'));
+  const ruler=await start({interior:{...expanded,own:true,housing:{stage:3,expansion_cost:7500}}});
+  await ruler.click('city:'+town.id);
+  assert(ruler.app.innerHTML.includes('data-k="cityexpand"'));
+  await ruler.click('cityexpand');assert(ruler.app.innerHTML.includes('два новых участка'));
   assert(owner.app.innerHTML.includes('k-factions'));
   const chooser=await start({chat:null});assert(chooser.app.innerHTML.includes('У каждого чата своя история'));assert(!chooser.app.innerHTML.includes('undefined'));
   const failed=await start({error:true});assert(failed.app.innerHTML.includes('Не удалось открыть карту'));assert(failed.app.innerHTML.includes('API &lt;сломалось&gt;'));

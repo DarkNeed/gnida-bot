@@ -147,8 +147,25 @@ def manage(db, row, action, data):
     return 'Гильдия открыта.' if level==0 else 'Дневная доска расширена.'
 
 
-def interior(db, chat, actor, ident, stage=1):
-    places = 6 if ident==STARTER else 6 + 4*(stage-1)
+def housing(town):
+    if town is None:
+        return dict(stage=1, plots=6, expansion_cost=None)
+    data=town['data']
+    stage=data['stage'];expansions=data.get('housing_expansions',0)
+    return dict(stage=stage, plots=6+4*(stage-1)+2*expansions,
+                expansion_cost=7500*(expansions+1) if expansions<stage else None)
+
+
+def expand_housing(db, town, spend):
+    cost=housing(town)['expansion_cost']
+    if cost is None:raise ValueError('Жилые кварталы уже достигли предела этого этапа.')
+    spend(db,town,cost)
+    data=town['data'];data['housing_expansions']=data.get('housing_expansions',0)+1
+    return 'Построен новый квартал: открыты два жилых участка.'
+
+
+def interior(db, chat, actor, ident, town=None):
+    places = housing(town)['plots']
     residents = {row['plot']:dict(row) for row in db.connection.execute('''SELECT h.actor,h.plot,h.style,
         COALESCE(u.display_name,'Житель') AS name FROM city_homes h LEFT JOIN users u
         ON u.chat_id=h.chat AND u.user_id=h.actor WHERE h.chat=? AND h.town=?''',(chat,ident))}

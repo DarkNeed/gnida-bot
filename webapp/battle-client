@@ -30,6 +30,13 @@ function combatSettingsBody(enabled){
   return '<h2>Боевые мини-игры</h2><div class="minigames-toggle"><b>'+(enabled?'Включены':'Выключены · обычные броски')+'</b><button data-combat-enabled="'+!enabled+'" class="'+(enabled?'enabled':'primary')+'">'+(enabled?'Выключить':'Включить')+'</button></div><p class="muted">Настройка общая для всех твоих персонажей и чатов. По умолчанию включена. Изменение действует со следующего боя.</p><p>Включены: попадание через QTE, защита — выбранное для персонажа блокирование или уклонение. Характеристики меняют сложность. Успешная защита соперника имеет приоритет над успешным попаданием.</p><p>Выключены: выбираешь навык, а попадание и уклонение рассчитываются обычными бросками. В PvP соперник сохраняет свой режим; при выключенных мини-играх твоё уклонение остаётся случайным.</p><p class="muted">Лечение, поддержка и зелья — без QTE. Кровотечение, горение и ответные реакции не отменяются прохождением отдельной атаки. Закрытие или сворачивание мини-игры засчитывает неуспех; бой не ждёт бесконечно.</p>';
 }
 function closeCombatSettings(){document.getElementById('combat-settings')?.close();}
+function snowSettingsBody(){
+  const snow=window.ArenaWinterSnow;if(!snow)return '';
+  return '<p><label>Снег в меню <select data-snow-mode>'+[['auto','Как в системе'],['on','Падает'],['off','Выключен']].map(([value,label])=>'<option value="'+value+'"'+(snow.get()===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label></p>';
+}
+document.addEventListener('change',event=>{
+  if(event.target.matches('[data-snow-mode]'))window.ArenaWinterSnow?.set(event.target.value);
+});
 function joystickSettingsBody(){const side=window.QTETouch?.getSide()||'right';return '<h3>Джойстик на телефоне</h3><div class="minigames-toggle">'+[['left','Слева'],['right','Справа']].map(([id,name])=>'<button data-joystick-side="'+id+'" aria-pressed="'+(side===id)+'" class="'+(side===id?'enabled':'')+'">'+name+'</button>').join('')+'</div><p class="muted">По умолчанию справа. Сохраняется на этом устройстве для уклонения и блока.</p>';}
 function defenseSettingsBody(){
   if(page==='rp'||raidCurrent?.kind==='encounter')return '<h3>Защита RP-персонажа</h3><p class="muted">Уклонение или блокирование выбирается в редакторе RP-сборки. Обычный персонаж использует свою настройку. Начатая встреча сохраняет снимок режима.</p>';
@@ -42,7 +49,7 @@ async function openCombatSettings(){
   if(!dialog){
     dialog=document.createElement('dialog');dialog.id='combat-settings';dialog.className='stats-dialog combat-settings-dialog';
     dialog.setAttribute('aria-labelledby','combat-settings-title');
-    dialog.innerHTML='<header class="stats-header"><b id="combat-settings-title">Настройки боя</b><button class="small" data-combat-close aria-label="Закрыть настройки боя">✕</button></header><div data-combat-body></div>';
+    dialog.innerHTML='<header class="stats-header"><b id="combat-settings-title">Настройки боя</b><button class="small" data-combat-close aria-label="Закрыть настройки боя">✕</button></header>'+snowSettingsBody()+'<div data-combat-body></div>';
     document.body.append(dialog);
   }
   if(dialog.open)return;

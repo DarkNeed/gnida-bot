@@ -56,7 +56,7 @@
   let reportId='',reportCursor=0,playing=false,replayTimer;
   let renderedTownId=null,cameraFocus=true,pan=null,ignoreMapClickUntil=0,interior=null,cityTile='plaza';
   let drawnMap=null,polling=false;
-  let inspecting=false;
+  let inspecting=false,founding=false;
   let savedNames=true;try{savedNames=window.localStorage?.getItem('gnida_kingdom_map_names')!=='off';}catch{}
   const mapLayers={sites:true,camps:true,events:true,names:savedNames};
   const groups={map:['map','camps'],town:['town','buildings','specials','budget','lands'],military:['military','army','campaigns','wars'],government:['government','council','events','journal']};
@@ -76,10 +76,20 @@
    const data=await response.json();if(!response.ok)throw Error(data.error||'Не удалось связаться с картой.');return data;
   }
   function header(){return '<header class="k-header"><div class="k-brand">'+icon('crown')+'<div><span>ГНИДА · НОВАЯ ЗЕМЛЯ</span><h1>Королевства</h1></div></div><div class="k-header-actions">'+(view?'<div class="k-dual-wallet"><span class="k-wallet">'+number(view.balance)+' <small>₣</small><em>кошелёк игрока</em></span>'+(own()?'<span class="k-wallet">'+number(municipal())+' <small>₣</small><em>бюджет поселения</em></span>':'')+'</div>':'')+btn('↻','refresh',busy,'k-round')+btn('Арена','arena',false,'k-quiet')+'</div></header>';}
-  function navigation(){return '<nav class="k-nav k-primary-nav" aria-label="Разделы королевства">'+Object.entries(groupLabels).map(([key,label])=>btn(label+(key==='government'&&view?.towns.some(t=>t.event)?' <i class="k-dot"></i>':''),'section:'+key,false,currentGroup()===key?'active':'')).join('')+'</nav>';}
+  function navigation(){return '<nav class="k-nav k-primary-nav" aria-label="Разделы королевства">'+(own()?Object.entries(groupLabels).map(([key,label])=>btn(label+(key==='government'&&view?.towns.some(t=>t.event)?' <i class="k-dot"></i>':''),'section:'+key,false,currentGroup()===key?'active':'')).join(''):
+   btn('Карта','cityback',false,interior?'':'active')+(view.starter_city?btn('Стартовая гильдия','cityboard:starter',false):''))+'</nav>';}
   function trail(){const group=currentGroup();return tab===group?'':'<div class="k-section-trail">'+btn('← '+groupLabels[group],'section:'+group,false,'k-quiet')+'<span>'+esc(pageLabels[tab]||'')+'</span></div>';}
   function overview(){
-   const t=own();if(!t)return '';
+   const t=own();
+   if(!t){
+    const home=view.home,place=home?.town==='starter'?view.starter_city:view.towns.find(s=>s.id===home?.town);
+    if(interior)return '';
+    return '<section class="k-panel k-resident"><div><span class="k-kicker">ЖИЗНЬ ПОСЕЛЕНЦА</span><h2>'+esc(place?.name||'Где поселиться?')+'</h2><p>'+
+     (place?'Дом №'+home.plot+' · облик дома можно поменять внутри поселения.':'Выбери поселение и займи свободный дом. У тебя может быть один дом в каждом чате.')+'</p></div><div class="k-resident-actions">'+
+     (place?btn('Мой дом','cityhome:'+place.id,busy,'k-primary'):view.starter_city?btn('В стартовый город','city:starter',busy,'k-primary'):'')+
+     (place&&view.city_guilds?.[place.id]?btn('Местная гильдия','cityboard:'+place.id,busy,'k-secondary'):'')+
+     btn(founding?'Закрыть основание':'Хочу основать поселение','founding',false,'k-quiet')+'</div>'+(founding?foundingRequirements():'')+'</section>';
+   }
    return '<div class="k-status-strip"><button data-k="section:town" type="button"><small>ТВОЁ ВЛАДЕНИЕ</small><strong>'+esc(t.name)+'</strong></button><span title="Население">'+icon('people')+t.population+'</span><span>Порядок <b>'+t.order+'%</b></span>'+Object.entries(t.resources).map(([k,v])=>'<span title="'+resourceNames[k]+'">'+icon(k==='food'?'farm':k==='wood'?'sawmill':'quarry')+number(v)+'</span>').join('')+'</div>';
   }
   function hubCard(title,subtitle,target,kind){return '<button type="button" class="k-hub-card" data-k="tab:'+target+'">'+icon(kind)+'<span><strong>'+title+'</strong><small>'+esc(subtitle)+'</small></span><i>›</i></button>';}
@@ -99,8 +109,15 @@
    if(controller.signal.aborted)return;
    app.innerHTML='<div class="kingdom">'+header()+'<div class="k-chat"><label>ЗЕМЛИ ЧАТА <select id="k-chat" aria-label="Чат карты">'+chats.map(c=>'<option value="'+c.chat_id+'"'+(c.chat_id===chat?' selected':'')+'>'+esc(c.title||c.chat_id)+'</option>').join('')+'</select></label><span>Один мир на чат · столицы защищены · осады с предупреждением</span></div>'+(view?navigation():'')+(error?'<div class="k-error" role="alert">'+esc(error)+'</div>':'')+body+(pending?confirmation():'')+'</div>';
   }
+  function foundingRequirements(){
+   return '<div class="k-requirements"><span>'+view.eligibility.level+'/15 · уровень</span><span>'+ranks[view.eligibility.rank]+'/C · ранг охотника</span><span>'+number(view.eligibility.price)+' ₣ · основание</span></div>';
+  }
+  function residentDirectory(){
+   const towns=[...(view.starter_city?[view.starter_city]:[]),...view.towns];
+   return '<section class="k-panel k-resident-directory"><h3>Поселения чата</h3><div>'+towns.map(t=>btn(esc(t.name)+(view.home?.town===t.id?' · твой дом':''),'city:'+t.id,busy,'k-secondary')).join('')+'</div></section>';
+  }
   function sidebar(){
-   const t=own();if(!t)return '<aside class="k-sidebar"><section class="k-panel k-founder">'+icon('crown')+'<span class="k-kicker">ПРАВО НА СВОЮ ЗЕМЛЮ</span><h2><span>От героя</span><span>к правителю.</span></h2><p>Выбери свободную клетку. Жители сами не прокормятся, а казна не станет печатать деньги.</p><div class="k-requirements"><span class="'+(view.eligibility.level>=15?'ok':'')+'">'+view.eligibility.level+'/15 · уровень</span><span class="'+(view.eligibility.rank>=3?'ok':'')+'">'+ranks[view.eligibility.rank]+'/C · ранг охотника</span><span class="'+(view.balance>=view.eligibility.price?'ok':'')+'">'+number(view.eligibility.price)+' ₣ · основание</span></div><p class="k-muted">Одна столица владения на игрока в чате. Деревня — до 3 земель, город — до 5, столица — до 7. Общие тракты и места приключений не захватываются.</p></section></aside>';
+   const t=own();if(!t)return residentDirectory();
    return '<aside class="k-sidebar"><section class="k-panel k-ruler"><div class="k-town-emblem">'+icon(t.stage===1?'hall':'crown')+'</div><span class="k-kicker">'+esc(t.stage_name.toUpperCase())+' · ТВОЁ ВЛАДЕНИЕ</span><h2>'+esc(t.name)+'</h2><p>'+esc(t.description||'Земля, за которую теперь отвечаешь ты.')+'</p><div class="k-townline"><span>'+icon('people')+t.population+' / '+t.population_cap+'</span><span>Порядок <b>'+t.order+'%</b></span></div><div class="k-meter"><i style="width:'+t.order+'%"></i></div><div class="k-townline"><span>Гарнизон <b>'+t.defense+'</b></span><span>Земли <b>'+t.tiles.length+'/'+t.territory_cap+'</b></span></div>'+btn('Название и описание','rename',busy,'k-text-button')+'</section><section class="k-panel k-resources"><span class="k-kicker">ХОЗЯЙСТВО · ВНУТРЕННИЕ ЗАПАСЫ</span>'+Object.entries(t.resources).map(([key,value])=>'<div class="k-resource"><div>'+icon(key==='food'?'farm':key==='wood'?'sawmill':'quarry')+'<span>'+resourceNames[key]+'<small>'+value+' / '+t.capacity+'</small></span><b class="'+(t.rates[key]<0?'negative':'')+'">'+(t.rates[key]>=0?'+':'')+t.rates[key]+'<small>/час</small></b></div><div class="k-meter"><i style="width:'+Math.min(100,100*value/t.capacity)+'%"></i></div></div>').join('')+'<p>Пища учитывает жителей. Прирост: один житель за '+(t.government.policy==='communal'?4:6)+' часов при достатке пищи и порядке ≥50. '+(t.budget.active?'Множитель роста от налогов: ×'+t.budget.quote.growth+'. ':'')+'Запасы не продаются.</p>'+btn('Караван снабжения · 2 500 ₣','supplies',busy||municipal()<2500,'k-secondary')+'</section>'+progression(t)+'</aside>';
   }
   function progression(t){const p=t.promotion;return '<section class="k-panel k-stage"><span class="k-kicker">ДОЛГИЙ ПУТЬ · БЕЗ ПЛАТНОЙ ПЕРЕМОТКИ</span><h3>'+(p?esc(p.name):'Столица основана')+'</h3>'+(p?'<div class="k-requirements">'+p.checks.map(c=>'<span class="'+(c.ok?'ok':'')+'">'+(c.ok?'✓ ':'○ ')+esc(c.text)+'</span>').join('')+'</div><p>'+(p.ready_at>view.now?'До требуемого возраста: '+remaining(p.ready_at)+' ':'')+'Таймер нельзя купить за франки. После перехода: до '+p.lands+' земель и постройки '+p.building_cap+' уровня.</p>'+btn('Новый этап · '+number(p.price)+' ₣','promote',busy||!p.allowed||!!t.construction||municipal()<p.price,'k-secondary'):'<p>Жёсткий предел: семь земель. Казна и победы над NPC не расширяют его. Курс и верование — в Совете. Осады — во вкладке «Войны».</p>')+'</section>';}
@@ -126,7 +143,7 @@
     const biome=atlas.biomeName(tile),label=((tile.starter&&view.starter_city?.name)||camp?.name||land?.name||timed?.name||tile.site?.name||town?.name||view.terrains[tile.terrain].name)+(biome?' · '+biome:'')+' · '+tile.q+':'+tile.r;
     const capital=town&&town.q===tile.q&&town.r===tile.r;
     const threat=town&&capital?view.invasions?.[town.id]?.state:null;
-    tiles.set(key,'<g class="k-hex '+(threat&&threat!=='quiet'?'k-threat '+threat+' ':'')+(chosen?'selected':'')+'" data-k-tile="'+key+'" role="button" tabindex="0" aria-label="'+esc(label)+'" transform="translate('+x+' '+y+')"><title>'+esc(label)+'</title><polygon points="'+points+'"/>'+atlas.settlementSprite(atlas.settlementFor(tile,town))+mapArt(tile,town,camp)+(timed&&mapLayers.events?atlas.marker(timed):'')+'</g>');
+    tiles.set(key,'<g class="k-hex '+(threat&&threat!=='quiet'?'k-threat '+threat+' ':'')+(chosen?'selected':'')+'" data-k-tile="'+key+'" role="button" tabindex="0" aria-label="'+esc(label)+'" transform="translate('+x+' '+y+')"><title>'+esc(label)+'</title><polygon points="'+points+'"/>'+atlas.settlementSprite(atlas.settlementFor(tile,town),town?.stage)+mapArt(tile,town,camp)+(timed&&mapLayers.events?atlas.marker(timed):'')+'</g>');
     const objectName=tile.starter?view.starter_city?.name:mapLayers.camps&&camp?camp.name:capital?(land?.name||town.name):land?.name||((mapLayers.events&&timed)?timed.name:null)||((mapLayers.sites&&tile.site)?tile.site.name:null);
     if(objectName||chosen)nameEntries.push({key:tile.q+':'+tile.r,x,y,text:objectName||view.terrains[tile.terrain].name,selected:chosen,priority:chosen?100:capital?80:camp?60:tile.site?40:20});
    }
@@ -181,13 +198,13 @@
    if(camp)return '<section class="k-panel k-inspector">'+campCard(camp)+'</section>';
    if(town?.own){const land=town.estate.tiles[tile.q+':'+tile.r]||{};return '<section class="k-panel k-inspector"><span class="k-kicker">ТВОЯ ОБЛАСТЬ · '+tile.q+':'+tile.r+'</span><h2>'+esc(land.name||town.name)+'</h2><p>'+esc(land.description||town.description)+'</p><div class="k-note">'+esc(view.terrains[tile.terrain].name)+' · '+esc(town.estate.styles[town.estate.style])+'<br>Правитель: '+esc(town.owner_name)+'</div>'+btn('Оформить эту землю','decor:'+tile.q+':'+tile.r,false,'k-primary')+btn('Особые постройки','tab:specials',false,'k-secondary')+btn('Хозяйство','tab:buildings',false,'k-quiet')+'</section>';}
    if(timed)return '<section class="k-panel k-inspector"><span class="k-kicker">'+(timed.period==='day'?'ДНЕВНАЯ':'НОЧНАЯ')+' ВСТРЕЧА · '+tile.q+':'+tile.r+'</span><h2>'+esc(timed.name)+'</h2><p>'+esc(timed.text)+'</p><div class="k-note">Исчезнет через '+remaining(timed.ends)+' · Только припасы поселения: '+Object.entries(timed.grant).map(([k,v])=>v+' '+resourceUnits[k]).join(', ')+'. Избыток сверх амбаров не сохраняется.</div>'+btn(timed.claimed?'Уже посещено':'Отправить разведчиков','explore:'+timed.id,busy||!t||timed.claimed,'k-primary')+(!t?'<p>Для посещения нужно своё поселение в этом чате.</p>':'')+'</section>';
-   if(tile.site?.kind==='war')return '<section class="k-panel k-inspector"><span class="k-kicker">NPC-ЗАСТАВА · '+esc(tile.site.rank)+'</span><div class="k-inspector-art danger">'+icon('barracks')+'</div><h2>'+esc(tile.site.name)+'</h2><p>'+esc(tile.site.text)+'</p><div class="k-note">Цель для армии поселения. Не бой героя арены и не город игрока. Захвата клетки и обычных наград арены нет.</div>'+btn('Разведка и подготовка','target:'+tile.site.target,false,'k-primary')+'</section>';
+   if(tile.site?.kind==='war')return '<section class="k-panel k-inspector"><span class="k-kicker">NPC-ЗАСТАВА · '+esc(tile.site.rank)+'</span><div class="k-inspector-art danger">'+icon('barracks')+'</div><h2>'+esc(tile.site.name)+'</h2><p>'+esc(tile.site.text)+'</p><div class="k-note">Цель для армии поселения. Не бой героя арены и не город игрока. Захвата клетки и обычных наград арены нет.</div>'+(t?btn('Разведка и подготовка','target:'+tile.site.target,false,'k-primary'):'')+'</section>';
    if(tile.site?.kind==='faction'){const f=view.factions[tile.site.target],score=t?.factions[tile.site.target]||0;return '<section class="k-panel k-inspector"><span class="k-kicker">НЕЙТРАЛЬНОЕ ВЛАДЕНИЕ · ФРАКЦИЯ</span><div class="k-inspector-art">'+icon('crown')+'</div><h2>'+esc(tile.site.name)+'</h2><p>'+esc(tile.site.text)+'</p><div class="k-note"><b>'+esc(f.name)+'</b><br>'+esc(f.motto)+'</div><div class="k-info-row"><span>Отношения твоего поселения</span><b>'+(score>0?'+':'')+score+' / 10</b></div><p class="k-muted">Решения событий меняют отношения и открывают особые отряды. Доступны армии и походы против NPC. Верование — в Совете; войны — в отдельной вкладке. Эту землю нельзя присоединить.</p></section>';}
    if(town)return '<section class="k-panel k-inspector"><span class="k-kicker">'+(town.stage===1?'ДЕРЕВНЯ':'ГОРОД')+' · '+tile.q+' / '+tile.r+'</span><div class="k-inspector-art">'+icon(town.stage===1?'hall':'crown')+'</div><h2>'+esc(town.name)+'</h2><p>'+esc(town.description||'На этих землях уже строят свою историю.')+'</p><div class="k-info-row"><span>Правитель</span><b>'+esc(town.owner_name)+'</b></div><div class="k-info-row"><span>Население</span><b>'+town.population+'</b></div><div class="k-info-row"><span>Гарнизон</span><b>'+town.defense+'</b></div><div class="k-info-row"><span>Престиж</span><b>'+town.prestige+'</b></div>'+(town.own?btn('Управлять постройками','tab:buildings',false,'k-primary'):'<div class="k-note">Поселение другого игрока. Столица защищена; осада пограничных земель — во вкладке «Войны».</div>')+(!town.own?btn('Границы и осады','tab:wars',false,'k-secondary'):'')+(town.event?eventCard(town,true):'')+'</section>';
    if(tile.site)return '<section class="k-panel k-inspector"><span class="k-kicker">'+(tile.site.kind==='guild'?'ПОДЗЕМЕЛЬЕ':'РЕЙД-БОСС')+' · '+esc(tile.site.rank)+'</span><div class="k-inspector-art danger">'+icon(tile.site.kind==='guild'?'ruin':'skull')+'</div><h2>'+esc(tile.site.name)+'</h2><p>'+esc(tile.site.text)+'</p><div class="k-note">Обычный бой, обычные требования доступа. Награды и ограничения общие на аккаунт — карта не обходит их.</div>'+btn('Собрать отряд','activity',busy,'k-primary')+'</section>';
    const terrain=view.terrains[tile.terrain],biome=window.KingdomAtlas.biomeName(tile);
    return '<section class="k-panel k-inspector"><span class="k-kicker">СВОБОДНАЯ ЗЕМЛЯ · '+tile.q+' / '+tile.r+'</span><div class="k-inspector-art">'+icon(tile.terrain==='forest'?'sawmill':tile.terrain==='hills'?'quarry':'farm')+'</div><h2>'+esc(terrain.name)+'</h2>'+(biome?'<div class="k-info-row"><span>Биом</span><b>'+esc(biome)+'</b></div>':'')+'<p>'+(terrain.resource?'После присоединения: +'+terrain.bonus+' '+resourceNames[terrain.resource].toLowerCase()+' в час.':'Река разделяет берега. В первой версии строительство на воде недоступно.')+'</p>'+(tile.claim_reason?'<div class="k-note">'+esc(tile.claim_reason)+'</div>':'')+(terrain.buildable?(t?btn('Присоединить · '+number(t.annex_price)+' ₣','annex',busy||!tile.can_annex||municipal()<t.annex_price,'k-primary'):
-    btn('Основать деревню · '+number(view.eligibility.price)+' ₣','found',busy||!tile.can_found||!view.eligibility.allowed||view.balance<view.eligibility.price,'k-primary')):'')+'<p class="k-muted">Границы и расстояние до соседей проверяются сервером.</p></section>';
+    founding?btn('Основать деревню · '+number(view.eligibility.price)+' ₣','found',busy||!tile.can_found||!view.eligibility.allowed||view.balance<view.eligibility.price,'k-primary'):''):'')+'<p class="k-muted">Границы и расстояние до соседей проверяются сервером.</p></section>';
   }
   function buildings(){
    const t=own();if(!t)return '<section class="k-panel"><h2>Сначала — своя земля.</h2><p>На карте выбери свободную клетку и основай деревню.</p>'+btn('К карте','tab:map',false,'k-primary')+'</section>';
@@ -238,22 +255,25 @@
   const houseArt=style=>style==='stone'?'house-stone':style==='blue'?'house-blue':'house-wood';
   function cityMap(homes,board){
    const atlas=window.KingdomAtlas;
-   const positions=[[0,0],[1,-1],[-1,0],[0,-1],[1,0],[-1,1],[0,1],[0,-2],[1,-2],[2,-2],[-1,-1],[2,-1],[-2,0],[2,0],[-2,1],[1,1],[-2,2],[-1,2],[0,2]];
    const tiles=[{key:'plaza',label:'Площадь',mark:'Площадь',art:'plaza'},
     {key:'guild',label:board?.name||'Земля под гильдию',mark:'Гильдия',art:board?'guild':'vacant'},
     ...homes.map(h=>({key:String(h.plot),label:'Дом №'+h.plot+' · '+(h.resident?.name||'Свободен'),mark:String(h.plot),art:h.resident?houseArt(h.resident.style):'vacant',home:h}))];
-   return '<div class="k-city-map" role="group" aria-label="Карта поселения">'+atlas.cityGround(positions)+positions.map(([q,r],i)=>{
-    const tile=tiles[i];if(!tile)return '';
-    const [x,y]=atlas.cityCenter(q,r),xy='--x:'+(x/3.28).toFixed(2)+'%;--y:'+(y/2.98).toFixed(2)+'%';
+   const layout=atlas.cityLayout(tiles.length),{width,height,centers}=layout;
+   return '<div class="k-city-viewport"><div class="k-city-map" role="group" aria-label="Карта поселения" style="--city-ratio:'+width+'/'+height+';--city-cell-w:'+6000/width+'%;--city-cell-h:'+6900/height+'%;--city-min:'+Math.round(width*.73)+'px">'+atlas.cityGround(layout)+tiles.map((tile,i)=>{
+    const [x,y]=centers[i],xy='--x:'+(100*x/width).toFixed(2)+'%;--y:'+(100*y/height).toFixed(2)+'%';
     const sprite='<span class="k-city-sprite">'+atlas.citySprite(tile.art)+'</span>';
     return '<button type="button" class="k-city-cell '+(tile.home?.own?'self':tile.home&&!tile.home.resident?'vacant':'')+'" data-k="cityfocus:'+tile.key+'" aria-label="'+esc(tile.label)+'" aria-pressed="'+(cityTile===tile.key)+'" style="'+xy+'">'+sprite+'<span class="k-city-label">'+tile.mark+'</span></button>';
-   }).join('')+'</div>';
+   }).join('')+'</div></div>';
   }
   function cityScreen(){
    if(!interior)return map();
-   const {id,name,homes,neutral,own:mine,invasion}=interior,board=view.city_guilds?.[id],cost=view.city_guild_costs?.[board?.level||0];
+   const {id,name,homes,neutral,own:mine,invasion,housing}=interior,board=view.city_guilds?.[id],cost=view.city_guild_costs?.[board?.level||0];
    const town=view.towns.find(t=>t.id===id),home=homes.find(h=>String(h.plot)===cityTile);
-   return '<section class="k-panel k-city"><div class="k-section-heading"><span class="k-kicker">'+(neutral?'НЕЙТРАЛЬНЫЙ ГОРОД':town?.stage>1?'ГОРОД':'ДЕРЕВНЯ')+'</span><h2>'+esc(name)+'</h2>'+btn('← Атлас','cityback',false,'k-quiet')+(mine?btn('Облик поселения','tab:lands',false,'k-quiet'):'')+'</div>'
+   const ownHome=homes.find(h=>h.own),expand=housing?.expansion_cost;
+   return '<section class="k-panel k-city"><div class="k-section-heading"><span class="k-kicker">'+(neutral?'НЕЙТРАЛЬНЫЙ ГОРОД':esc(town?.stage_name||'Поселение'))+'</span><h2>'+esc(name)+'</h2><p>Жилых участков: '+homes.length+' · свободно: '+homes.filter(h=>!h.resident).length+'</p>'+
+    btn('← Атлас','cityback',false,'k-quiet')+(ownHome?btn('Мой дом №'+ownHome.plot,'cityfocus:'+ownHome.plot,busy,'k-secondary'):'')+
+    (board?btn('Гильдия','cityboard:'+id,busy||board.occupied,'k-secondary'):'')+
+    (mine?btn('Облик поселения','tab:lands',false,'k-quiet')+(expand?btn('Расширить кварталы · '+number(expand)+' ₣','cityexpand',busy||municipal()<expand,'k-primary'):'<p class="k-muted">Жилые кварталы достигли предела этого этапа.</p>'):'')+'</div>'
     +(invasion&&invasion.state!=='quiet'?'<aside class="k-note"><b>'+(invasion.state==='occupied'?'Поселение оккупировано. Доска закрыта.':'Готовится набег · '+remaining(invasion.deadline))+'</b><p>Защитить поселение может любой участник чата. Дома и имущество не теряются.</p>'+btn('Выступить против монстров','citydefend',busy||!!invasion.battle,'k-primary')+'</aside>':'')
     +'<div class="k-city-layout">'+cityMap(homes,board)+'<div class="k-city-grid" aria-live="polite">'
     +(cityTile==='guild'?'<article class="k-city-square">'+icon('ruin')+'<strong>'+esc(board?.name||'Земля под гильдию')+'</strong>'
@@ -388,24 +408,26 @@
     const preview=app.querySelector('[data-k="cityfocus:'+cityTile+'"] .k-city-sprite');
     if(preview)preview.innerHTML=atlas.citySprite(houseArt(e.target.value));
    }
-   if(e.target.id==='k-chat'&&!busy){chat=Number(e.target.value);view=null;selected=null;pending=null;interior=null;inspecting=false;cameraFocus=true;try{await load();}catch(e){error=e.message;shell('<div class="k-panel">'+esc(e.message)+'</div>');}}
+   if(e.target.id==='k-chat'&&!busy){chat=Number(e.target.value);view=null;selected=null;pending=null;interior=null;inspecting=false;founding=false;tab='map';cameraFocus=true;try{await load();}catch(e){error=e.message;shell('<div class="k-panel">'+esc(e.message)+'</div>');}}
   },{signal:controller.signal});
   app.addEventListener('click',async e=>{
    const tile=e.target.closest('[data-k-tile]');if(tile&&!busy){if(Date.now()<ignoreMapClickUntil)return;const[q,r]=tile.dataset.kTile.split(':').map(Number);selected={q,r};inspecting=true;cameraFocus=true;render();return;}
    const element=e.target.closest('[data-k]');if(!element||element.disabled||busy)return;
    const[cmd,...parts]=element.dataset.k.split(':'),arg=parts.join(':');const t=own();error='';
-   if(cmd==='city'){busy=true;try{await loadCity(arg);cityTile='plaza';tab='map';}catch(e){error=e.message;}finally{busy=false;render();}return;}
+   if(cmd==='city'||cmd==='cityhome'){busy=true;try{await loadCity(arg);const home=interior.homes.find(h=>h.own);cityTile=cmd==='cityhome'&&home?String(home.plot):'plaza';tab='map';}catch(e){error=e.message;}finally{busy=false;render();}return;}
    if(cmd==='cityfocus'&&interior&&(arg==='plaza'||arg==='guild'||interior.homes.some(h=>String(h.plot)===arg))){
     const keepFocus=element.matches?.(':focus-visible');cityTile=arg;render();
     if(keepFocus)app.querySelector('[data-k="cityfocus:'+arg+'"]')?.focus({preventScroll:true});return;
    }
-   if(cmd==='cityback'){interior=null;cameraFocus=true;render();return;}
+   if(cmd==='cityback'){interior=null;tab='map';cameraFocus=true;render();return;}
+   if(cmd==='founding'&&!t){founding=!founding;if(founding){const land=view.tiles.find(p=>p.can_found);if(land){selected={q:land.q,r:land.r};inspecting=true;cameraFocus=true;}}render();return;}
    if(cmd==='regionfocus'){const p=arg==='starter'?view.starter_city:view.regions.find(a=>a.id===arg);if(p){interior=null;tab='map';selected={q:p.q,r:p.r};inspecting=true;cameraFocus=true;render();}return;}
    if(cmd==='cityboard'){controller.abort();await context.onGuild?.(chat,'',arg);return;}
    if(cmd==='citydefend'&&interior){ask('city_defend',{town:interior.id},'Начать защиту?','<p>Обычный бой на арене. Победа снимет угрозу, наград арены нет.</p>',null);return;}
    if(cmd==='homeplot'&&interior){ask('city_home',{town:interior.id,plot:Number(arg)},'Поселиться в доме №'+arg+'?','<p>В этом чате у тебя будет один дом. При переезде прежний освобождается.</p>',null);return;}
    if(cmd==='homestyle'&&interior){ask('city_home_style',{town:interior.id,style:app.querySelector('#k-home-style').value},'Сохранить облик?','<p>Внешний вид не меняет налоги и доход.</p>',null);return;}
    if(cmd==='cityguild'){ask('city_guild_build',{},'Развивать городскую гильдию?','<p>Списываются средства городской казны. Доска будет действовать только в этом поселении.</p>');return;}
+   if(cmd==='cityexpand'&&t&&interior?.id===t.id&&interior.housing?.expansion_cost){ask('city_expand',{},'Расширить жилые кварталы?','<p>Из городской казны спишется '+number(interior.housing.expansion_cost)+' ₣. Откроются два новых участка. Существующие дома останутся на своих местах.</p>');return;}
    if(cmd==='cityguildname'){ask('city_guild_name',{name:app.querySelector('#k-city-guild-name').value},'Переименовать гильдию?','');return;}
    if(cmd==='section'&&groups[arg]){tab=arg;playing=false;render();return;}
    if(cmd==='layer'&&Object.hasOwn(mapLayers,arg)){mapLayers[arg]=!mapLayers[arg];if(arg==='names')try{window.localStorage?.setItem('gnida_kingdom_map_names',mapLayers.names?'on':'off');}catch{}render();return;}

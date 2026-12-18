@@ -61,6 +61,35 @@ class CityAndGuardTests(unittest.IsolatedAsyncioTestCase):
         with patch('arena_guild.raid_day',return_value='2099-01-02'):
             self.assertEqual((await self.db.guild_view(-200,10,city='starter'))['limits']['same'],5)
 
+    async def test_housing_grows_by_stage_and_only_owner_can_expand(self):
+        from arena_kingdom_rules import initial
+        data=initial(2_000_000_000)
+        with self.db.connection:
+            self.db.connection.execute('INSERT INTO kingdom_towns(id,chat,owner,name,q,r,data) VALUES(?,?,?,?,?,?,?)',
+                                       ('fort',-100,10,'Форт',12,7,json.dumps(data)))
+            self.db.connection.execute("INSERT INTO kingdom_tiles VALUES(-100,12,7,'fort')")
+        current=lambda world:next(t for t in world['towns'] if t['id']=='fort')
+        interior=await self.db.kingdom_interior(-100,20,'fort')
+        self.assertEqual(interior['housing'],dict(stage=1,plots=6,expansion_cost=7500))
+        town=current(await self.db.kingdom_view(-100,10))
+        with self.assertRaisesRegex(ValueError,'не твоё'):
+            await self.town_action(20,'city_expand',town='fort',revision=town['revision'])
+        world=(await self.town_action(10,'budget_deposit',town='fort',revision=town['revision'],amount=10000))['view']
+        await self.town_action(10,'city_expand',town='fort',revision=current(world)['revision'])
+        self.assertEqual((await self.db.kingdom_interior(-100,20,'fort'))['housing'],
+                         dict(stage=1,plots=8,expansion_cost=None))
+        await self.town_action(20,'city_home',town='fort',plot=8)
+        with self.assertRaisesRegex(ValueError,'Выбери дом'):
+            await self.town_action(30,'city_home',town='fort',plot=9)
+        with self.db.connection:
+            row=self.db._kingdom_row_locked('fort')
+            row['data']['stage']=2
+            self.db._kingdom_save_locked(row)
+        bigger=await self.db.kingdom_interior(-100,20,'fort')
+        self.assertEqual(bigger['housing'],dict(stage=2,plots=12,expansion_cost=15000))
+        self.assertTrue(bigger['homes'][7]['own'])
+        self.assertEqual(self.db.connection.execute("SELECT balance FROM kingdom_budgets WHERE town='fort'").fetchone()[0],2500)
+
     async def test_regional_board_requires_owner_and_upgrade_spends_city_budget(self):
         from arena_kingdom_rules import initial
         self.db.connection.execute('INSERT INTO kingdom_towns(id,chat,owner,name,q,r,data) VALUES(?,?,?,?,?,?,?)',

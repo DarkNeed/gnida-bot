@@ -11,7 +11,7 @@
       flake.style.setProperty('--size',(7+(i*7)%11)+'px');
       flake.style.setProperty('--time',(14+(i*11)%17)+'s');
       flake.style.setProperty('--delay',(-((i*13)%27)-1)+'s');
-      flake.style.setProperty('--rest',((i*37+11)%98)+'dvh');
+      flake.style.setProperty('--rest',((i*37+11)%98)+'vh');
       flake.style.setProperty('--drift',((i*49)%130-65)+'px');
       flake.style.setProperty('--alpha',(0.25+(i*11)%45/100).toFixed(2));
       fragment.append(flake);
@@ -20,9 +20,19 @@
   }
   const root=document.documentElement;
   if(root.dataset.winterTheme==='1'){
-    try{
-      root.classList.toggle('winter-quiet',localStorage.getItem('gnida.winter.motion')==='off');
-    }catch{}
+    const key='gnida.winter.motion';
+    let preference='auto';
+    try{preference=localStorage.getItem(key)||'auto';}catch{}
+    function apply(value){
+      preference=['on','off'].includes(value)?value:'auto';
+      root.classList.toggle('winter-quiet',preference==='off');
+      root.classList.toggle('winter-motion-on',preference==='on');
+    }
+    apply(preference);
+    window.ArenaWinterSnow={
+      get:()=>preference,
+      set(value){apply(value);try{localStorage.setItem(key,preference);}catch{}},
+    };
     const snow=document.createElement('div');
     snow.className='arena-winter-snow';
     snow.setAttribute('aria-hidden','true');

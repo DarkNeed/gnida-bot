@@ -262,7 +262,7 @@ class KingdomMixin(KingdomSiegeMixin):
                 return dict(id=ident, name=town['name'] if town else cities.city_name(self,chat),
                     neutral=town is None, own=bool(town and town['owner']==actor),
                     invasion=invasions.state(self,town,kingdom_now()) if town else None,
-                    homes=cities.interior(self,chat,actor,ident,town['data']['stage'] if town else 1))
+                    housing=cities.housing(town),homes=cities.interior(self,chat,actor,ident,town))
 
     def _kingdom_hero_locked(self, row, actor):
         from arena_encounters import create_encounter
@@ -318,7 +318,7 @@ class KingdomMixin(KingdomSiegeMixin):
                     budget_deposit=('amount',),tax_activate=(),tax_rate=('rate',),
                     camp_march=('camp','camp_revision','tactic'),land_style=('style','color','emblem'),
                     land_decor=('q','r','name','description','decoration'),special_build=('special',),special_remove=('special',),
-                    city_home=('plot',),city_home_style=('style',),city_guild_build=(),city_guild_name=('name',),city_defend=())
+                    city_home=('plot',),city_home_style=('style',),city_guild_build=(),city_guild_name=('name',),city_defend=(),city_expand=())
         if action not in fields:raise ValueError('Неизвестное действие поселения.')
         relevant=('action','town','revision','confirm')+fields[action]
         request=json.dumps(dict(chat=chat,data={key:data[key] for key in relevant if key in data}),sort_keys=True,ensure_ascii=False)
@@ -343,7 +343,7 @@ class KingdomMixin(KingdomSiegeMixin):
                     if not isinstance(ident,str):raise ValueError('Выбери поселение.')
                     town=None if ident==cities.STARTER else self._kingdom_row_locked(ident)
                     if town and town['chat']!=chat:raise ValueError('Поселение находится в другом чате.')
-                    places=cities.interior(self,chat,actor,ident,town['data']['stage'] if town else 1)
+                    places=cities.interior(self,chat,actor,ident,town)
                     if action=='city_home':
                         plot=data.get('plot')
                         if type(plot) is not int or not 1<=plot<=len(places):raise ValueError('Выбери дом.')
@@ -386,9 +386,12 @@ class KingdomMixin(KingdomSiegeMixin):
                     if action!='help' and row['owner']!=actor:raise ValueError('Это не твоё поселение.')
                     d=row['data']
                     if action in ('recruit','march','reform','siege','camp_march','special_build'):finance.guard(row)
-                    if action in ('annex','promote') and d['military'].get('siege_lock'):
+                    if action in ('annex','promote','city_expand') and d['military'].get('siege_lock'):
                         raise ValueError('Территория и этап поселения заблокированы до завершения осады.')
-                    if action in ('city_guild_build','city_guild_name'):
+                    if action=='city_expand':
+                        result['notice']=cities.expand_housing(self,row,finance.spend)
+                        self._kingdom_log(row,result['notice'],now)
+                    elif action in ('city_guild_build','city_guild_name'):
                         result['notice']=cities.manage(self,row,action,data)
                         self._kingdom_log(row,result['notice'],now)
                     elif action=='camp_march':

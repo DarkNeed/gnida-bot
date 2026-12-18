@@ -9,7 +9,8 @@
  const townKind=town=>(town.stage>1?'city':'village')+'-'+(styles.includes(town.estate?.style)?town.estate.style:'frontier');
  const settlementFor=(tile,town)=>tile.starter?'starter':town&&town.q===tile.q&&town.r===tile.r?townKind(town):null;
  const atlasImage=(kind,width,height,bottom,attrs='')=>'<image '+attrs+' href="'+asset(kind)+'" x="'+(-width/2)+'" y="'+(bottom-height)+'" width="'+width+'" height="'+height+'" preserveAspectRatio="xMidYMax meet" aria-hidden="true" pointer-events="none"/>';
- const settlementSprite=kind=>kind&&(kind==='starter'||settlements.includes(kind))?atlasImage(kind,57,51,19,'class="k-settlement-sprite"'):'';
+ const settlementSprite=(kind,stage)=>kind&&(kind==='starter'||settlements.includes(kind))?
+  atlasImage(kind,stage===3?67:stage===1?49:57,stage===3?59:stage===1?45:51,19,'class="k-settlement-sprite"'):'';
  const definitions={grove:[54,48,15],ridge:[59,44,13],ruin:[45,43,16],fort:[53,46,17],keep:[39,44,17],rift:[47,46,16],camp:[51,39,18],
   oak:[51,45,14],pines:[45,49,15],coppice:[47,37,14],slate:[55,29,12],crags:[58,44,13],boulders:[38,25,11],
   'bog-tree':[49,50,16],cypresses:[52,49,15],reeds:[37,28,12],pool:[61,30,15],puddles:[53,29,15],'moss-rock':[47,30,14],
@@ -189,13 +190,22 @@
   return '<g class="k-timed-marker '+(e.claimed?'claimed':'')+'" transform="translate(18 -22)" pointer-events="none">'+painted(Object.hasOwn(accents,kind)?kind:'event-star')+'</g>';
  }
  function lights(view){return view.towns.map(t=>{const[x,y]=center(t);return '<g class="k-night-lights" pointer-events="none"><circle cx="'+x+'" cy="'+(y+3)+'" r="13" fill="#f8c76f" opacity=".14"/><circle cx="'+x+'" cy="'+(y+3)+'" r="2" fill="#ffe2a0"/></g>';}).join('');}
- const cityCenter=(q,r)=>[164+q*60+r*30,149+r*52];
- function cityGround(positions){
-  return '<svg class="k-city-ground" viewBox="0 0 328 298" aria-hidden="true">'
-   +groundSurface(positions.map(([q,r])=>cityCenter(q,r)),'k-city-land-outline',328,298,.44)+'</svg>';
+ function cityLayout(count){
+  // Keep the original numbered plots anchored; new plots extend the outer streets.
+  const positions=[[0,0],[1,-1],[-1,0],[0,-1],[1,0],[-1,1],[0,1],[0,-2],[1,-2],[2,-2],[-1,-1],[2,-1],[-2,0],[2,0],[-2,1],[1,1],[-2,2],[-1,2],[0,2]];
+  for(let n=3;positions.length<count;n++)for(let r=-n;r<=n;r++)for(let q=-n;q<=n;q++){
+   if(Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r))===n&&(q===0||r===0||q+r===0))positions.push([q,r]);
+  }
+  const raw=positions.slice(0,count).map(([q,r])=>[q*60+r*30,r*52]);
+  const width=88+2*Math.max(...raw.map(([x])=>Math.abs(x))),height=90+2*Math.max(...raw.map(([,y])=>Math.abs(y)));
+  return {width,height,centers:raw.map(([x,y])=>[x+width/2,y+height/2])};
+ }
+ function cityGround({width,height,centers}){
+  return '<svg class="k-city-ground" viewBox="0 0 '+width+' '+height+'" aria-hidden="true">'
+   +groundSurface(centers,'k-city-land-outline',width,height,.44)+'</svg>';
  }
  function citySprite(kind){
   return cities.has(kind)?'<img data-city-art="'+kind+'" src="'+asset(kind)+'" alt="" draggable="false">':'';
  }
- window.KingdomAtlas={background,ownership,art,foreground,marker,lights,decor,flag,special,hex,center,asset,townKind,settlementFor,settlementSprite,cityCenter,cityGround,citySprite,biomeAt,biomeName,paintSources};
+ window.KingdomAtlas={background,ownership,art,foreground,marker,lights,decor,flag,special,hex,center,asset,townKind,settlementFor,settlementSprite,cityLayout,cityGround,citySprite,biomeAt,biomeName,paintSources};
 })();

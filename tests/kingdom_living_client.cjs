@@ -45,7 +45,7 @@ let input='';process.stdin.on('data',s=>input+=s);process.stdin.on('end',async()
  for(const [kind,id] of [['guild','ruin'],['boss','rift'],['faction','keep'],['war','fort']]){
   assert(atlas.art({q:0,r:0,site:{kind}},[]).includes('href="#k-'+id+'"'));
  }
- const ground=atlas.cityGround([[0,0],[1,-1]]);
+ const ground=atlas.cityGround(atlas.cityLayout(8));
  assert.equal((ground.match(/class="k-land-surface"/g)||[]).length,1);
  assert.match(ground,/clip-path="url\(#k-city-land-outline\)"/);
  assert.match(ground,/ground-v3\.webp/);
