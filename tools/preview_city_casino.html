@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Чёрный жетон · демо игорного дома</title>
+<link rel="stylesheet" href="/static/city-casino.css">
+<style>body{background:#100e0c;margin:10px;color:#e7c793;font:14px system-ui}.test{max-width:1020px;margin:12px auto;letter-spacing:.07em}</style>
+<p class="test">ДЕМО · ТЕСТОВЫЙ КОШЕЛЁК · 10 000 ₣ НА СТАРТЕ</p>
+<main id="casino-app"></main>
+<script src="/static/city-casino.js"></script>
+<script>
+ const app=document.getElementById('casino-app');
+ async function api(path,body){
+   const response=await fetch(path,{cache:'no-store',method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+   const data=await response.json();
+   if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status});
+   return data;
+ }
+ function start(){CityCasino.open({app,chat:-555555,town:'demo',name:'Чёрный жетон',api,demoAdvance:()=>api('/demo/advance'),onExit:()=>{
+   app.innerHTML='<button id="back" type="button">Вернуться в игорный дом</button>';
+   document.getElementById('back').onclick=start;
+ }});}
+ start();
+</script>
+</html>

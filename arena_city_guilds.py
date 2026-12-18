@@ -16,7 +16,7 @@ UPGRADE_COSTS = (4500, 9000, 16000)
 MOVE_COOLDOWN = 24 * 60 * 60
 BUILDINGS = {
     'forge': dict(name='Кузня', price=12000, art='guild', text='Мастерская с доступом к снаряжению персонажа.'),
-    'casino': dict(name='Игорный дом', price=10000, art='house-blue', text='Бесплатный бросок костей, без ставок и выплат.'),
+    'casino': dict(name='Игорный дом', price=10000, art='house-blue', text='Рулетка, кости, блэкджек и ставки на общегородские бои монстров.'),
     'inn': dict(name='Таверна', price=7000, art='house-wood', text='Дом для путников и быстрый доступ к местной доске заказов.'),
 }
 

@@ -3,6 +3,7 @@ import asyncio
 from aiohttp import web
 from aiogram.exceptions import TelegramAPIError
 from arena_kingdom_rules import coordinates, SITES
+from arena_city_casino import access as casino_access
 
 
 def register_kingdom(app, db, bot, actor_key, require_member, read_member):
@@ -56,8 +57,18 @@ def register_kingdom(app, db, bot, actor_key, require_member, read_member):
         await authorize(chat,actor)
         return web.json_response(await db.kingdom_interior(chat,actor,request.match_info['town']))
 
+    async def casino(request):
+        actor=request[actor_key]
+        body=await request.json() if request.method=='POST' else None
+        if request.method=='POST' and not isinstance(body,dict):raise ValueError('Некорректный запрос.')
+        chat=body.get('chat') if body is not None else int(request.query.get('chat','0'))
+        await authorize(chat,actor,body is not None)
+        return web.json_response(await casino_access(db,chat,actor,request.match_info['town'],body))
+
     app.router.add_get('/api/kingdom/chats',chats)
     app.router.add_get('/api/kingdom/interior/{town}',interior)
     app.router.add_get('/api/kingdom/world',world)
     app.router.add_post('/api/kingdom/world',world)
     app.router.add_post('/api/kingdom/activity',activity)
+    app.router.add_get('/api/kingdom/casino/{town}',casino)
+    app.router.add_post('/api/kingdom/casino/{town}',casino)

@@ -1,0 +1,7 @@
+# Игорный дом
+
+Интерактивное локальное демо: `python tools/preview_city_casino.py`, затем `http://127.0.0.1:8198/casino-review`. Оно использует тот же код игр и отдельную БД в памяти. Кнопка «Демо: завершить приём ставок» доступна только в локальном демо.
+
+Интерьер: `webapp/assets/casino-hall.webp`, сгенерирован встроенным ImageGen. Запрос:
+
+> Use case: stylized-concept. Production game background, horizontal 3:2. Interior of a medieval fantasy casino, foreground and all stations in one shot, seen from a gently elevated front view. Style: hand-painted dark medieval map illustration, ragged brush marks, worn charcoal and slate, muted olive walls and burnt-red felt with local high contrast and amber lanterns; angular graphic shapes like gouache game art, not shiny realism. Exactly four prominent interactable stations: a large perfectly front-facing rectangular blank black inset fighting broadcast display high on the far wall (center at x50%, y26%, spanning about 40% of total image width); left at x20% y67% a clearly recognizable roulette wheel on a felt table; front middle at x50% y78% semicircular blackjack table with a few cards and coin chips; right at x80% y67% a dice table with two big ivory dice on dark green felt. Keep the three tables fully visible, apart and uncluttered. Archways and lanterns frame dark wooden floor and tables. No people, no readable text, no signs, no logos, no watermark, no UI or game buttons. Both visual richness and point-and-click readability matter.

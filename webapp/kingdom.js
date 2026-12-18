@@ -56,7 +56,7 @@
   let reportId='',reportCursor=0,playing=false,replayTimer;
   let renderedTownId=null,cameraFocus=true,pan=null,ignoreMapClickUntil=0,interior=null,cityTile='plaza';
   let drawnMap=null,polling=false;
-  let inspecting=false,founding=false,casinoRoll=null;
+  let inspecting=false,founding=false,casinoOpen=false;
   let savedNames=true;try{savedNames=window.localStorage?.getItem('gnida_kingdom_map_names')!=='off';}catch{}
   const mapLayers={sites:true,camps:true,events:true,names:savedNames};
   const groups={map:['map','camps'],town:['town','buildings','specials','budget','lands'],military:['military','army','campaigns','wars'],government:['government','council','events','journal']};
@@ -76,7 +76,7 @@
   async function api(path,body){
    const response=await fetch(path,{method:body?'POST':'GET',signal:controller.signal,
     headers:{'X-Telegram-Init-Data':init,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
-   const data=await response.json();if(!response.ok)throw Error(data.error||'Не удалось связаться с картой.');return data;
+   const data=await response.json();if(!response.ok)throw Object.assign(Error(data.error||'Не удалось связаться с картой.'),{status:response.status});return data;
   }
   function header(){return '<header class="k-header"><div class="k-brand">'+icon('crown')+'<div><span>ГНИДА · НОВАЯ ЗЕМЛЯ</span><h1>Королевства</h1></div></div><div class="k-header-actions">'+(view?'<div class="k-dual-wallet"><span class="k-wallet">'+number(view.balance)+' <small>₣</small><em>кошелёк игрока</em></span>'+(own()?'<span class="k-wallet">'+number(municipal())+' <small>₣</small><em>бюджет поселения</em></span>':'')+'</div>':'')+btn('↻','refresh',busy,'k-round')+btn('Арена','arena',false,'k-quiet')+'</div></header>';}
   function navigation(){return '<nav class="k-nav k-primary-nav" aria-label="Разделы королевства">'+(own()?Object.entries(groupLabels).map(([key,label])=>btn(label+(key==='government'&&view?.towns.some(t=>t.event)?' <i class="k-dot"></i>':''),'section:'+key,false,currentGroup()===key?'active':'')).join(''):
@@ -289,7 +289,7 @@
     +(mine&&board?'<input id="k-city-guild-name" aria-label="Название гильдии" maxlength="36" value="'+esc(board.name)+'">'+btn('Переименовать','cityguildname',busy,'k-quiet'):'')+'</article>'
     :home?.building?'<article class="k-city-square">'+icon('hall')+'<strong>'+esc(home.building.name)+'</strong><p>'+esc(home.building.text)+'</p>'+
      (home.building.kind==='forge'?btn('К снаряжению','cityforge',busy,'k-secondary'):
-      home.building.kind==='casino'?btn('Бросить кости','citydice',false,'k-secondary')+(casinoRoll?'<p role="status">Выпало: '+casinoRoll.join(' + ')+'</p>':''):
+      home.building.kind==='casino'?btn('Войти в игорный дом','citycasino',false,'k-secondary'):
       board?btn('Местные заказы','cityboard:'+id,busy||board.occupied,'k-secondary'):'<p>Гильдия пока не построена.</p>')+'</article>'
     :home?'<article class="k-city-home k-home-'+esc(home.resident?.style||'wood')+(home.own?' self':'')+'">'+icon('hall')+'<strong>'+esc(home.resident?.name||'Свободный участок')+'</strong><small>Участок №'+home.plot+'</small>'
       +(home.own?'<label>Облик дома <select id="k-home-style">'+options({wood:'Дерево',stone:'Камень',blue:'Синяя крыша'},home.resident.style)+'</select></label>'+btn('Сохранить','homestyle',busy,'k-quiet'):
@@ -335,7 +335,7 @@
   }
   async function load(background=false){
    const requested=chat,previousView=view,value=await api('/api/kingdom/world?chat='+requested);
-   if(controller.signal.aborted||requested!==chat||background&&(view!==previousView||busy||pending||pan||pinch||queuedZoom))return;
+   if(controller.signal.aborted||requested!==chat||casinoOpen||background&&(view!==previousView||busy||pending||pan||pinch||queuedZoom))return;
    view=value;if(!selected){const t=own(),land=view.tiles.find(t=>t.can_found);selected=t?{q:t.q,r:t.r}:land?{q:land.q,r:land.r}:{q:7,r:5};}render();
   }
   function ask(action,payload,title,body,town=own()){
@@ -441,8 +441,11 @@
    if(cmd==='cityforge'&&interior?.homes.some(h=>String(h.plot)===cityTile&&h.building?.kind==='forge')){
     controller.abort();await context.onEquipment?.(chat);return;
    }
-   if(cmd==='citydice'&&interior?.homes.some(h=>String(h.plot)===cityTile&&h.building?.kind==='casino')){
-    casinoRoll=Array.from(crypto.getRandomValues(new Uint8Array(2)),n=>n%6+1);render();return;
+   if(cmd==='citycasino'&&interior?.homes.some(h=>String(h.plot)===cityTile&&h.building?.kind==='casino')){
+    casinoOpen=true;
+    window.CityCasino.open({app,chat,town:interior.id,name:interior.name,api,signal:controller.signal,onExit:()=>{
+     casinoOpen=false;render();load().catch(()=>{});
+    }});return;
    }
    if(cmd==='cityplotbuild'&&t&&interior?.id===t.id){
     const b=interior.building_options?.[arg];
@@ -544,14 +547,14 @@
    chats=(await api('/api/kingdom/chats')).chats;
    if(chat)await load();else shell('<section class="k-panel k-choose"><span class="k-kicker">ВЫБЕРИ МИР</span><h2>У каждого чата своя история.</h2><p>Персонаж остаётся общим, поселения и кошелёк принадлежат выбранному чату.</p>'+chats.map(c=>btn(esc(c.title||c.chat_id),'choose:'+c.chat_id,false,'k-secondary')).join('')+(!chats.length?'<p>Напиши /королевство в группе, где включена арена.</p>':'')+'</section>');
    timer=setInterval(async()=>{
-    if(!chat||busy||pending||pan||pinch||queuedZoom||polling||document.hidden)return;
+    if(!chat||busy||pending||pan||pinch||queuedZoom||polling||casinoOpen||document.hidden)return;
     polling=true;const requested=chat;
     try{await load(true);}
     catch(e){if(!controller.signal.aborted&&requested===chat&&!busy&&!pending&&!pan&&!pinch&&!queuedZoom){error=e.message;render();}}
     finally{polling=false;}
    },20000);
    replayTimer=setInterval(()=>{
-    if(!playing||!['campaigns','wars'].includes(tab)||pending||busy||document.hidden)return;
+    if(!playing||!['campaigns','wars'].includes(tab)||pending||busy||casinoOpen||document.hidden)return;
     const r=currentReport();if(!r){playing=false;return;}
     reportCursor=Math.min(reportCursor+1,r.events.length);if(reportCursor>=r.events.length)playing=false;render();
    },650);

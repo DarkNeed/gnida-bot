@@ -17,6 +17,7 @@ import arena_kingdom_estate as estate
 import arena_kingdom_camps as camps
 import arena_city_guilds as cities
 import arena_city_invasions as invasions
+import arena_city_casino as casino
 from arena_kingdom_siege import KingdomSiegeMixin,initialize as initialize_pvp
 
 
@@ -40,6 +41,7 @@ class KingdomMixin(KingdomSiegeMixin):
         finance.connect(self)
         camps.connect(self)
         invasions.connect(self)
+        casino.connect(self)
 
     def _kingdom_world_locked(self, chat):
         self.connection.execute('INSERT OR IGNORE INTO kingdom_worlds VALUES(?,?,?)',(chat,secrets.token_hex(8),kingdom_now()))
