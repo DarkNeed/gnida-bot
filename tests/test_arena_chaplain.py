@@ -52,7 +52,7 @@ class ChaplainEngineTests(unittest.TestCase):
             self.assertEqual(d['boss']['level'], 25)
             self.assertEqual(d['boss']['stats']['max_hp'], 720)
 
-    def test_three_full_heals_touch_only_boss_and_armor_decreases(self):
+    def test_three_heals_keep_overflow_and_touch_only_boss(self):
         from arena_chaplain import transition, INCOMING
         d = encounter(3)
         for phase in range(1, 5):
@@ -64,27 +64,20 @@ class ChaplainEngineTests(unittest.TestCase):
             self.assertEqual(changed, phase < 4)
             self.assertEqual(d['players'], before)
             if phase < 4:
-                self.assertEqual(d['boss']['hp'], 1440)
+                self.assertEqual(d['boss']['hp'], 100+1440-432)
                 self.assertEqual(d['phase'], phase+1)
             else:
                 self.assertEqual(d['boss']['hp'], 100)
         self.assertEqual(d['chaplain']['recoveries'], 3)
 
-    def test_burst_cannot_skip_phase_or_settle_early_victory(self):
+    def test_lethal_burst_finishes_before_the_next_heal(self):
         d = encounter()
-        for phase in (1, 2, 3):
-            d['boss']['hp'] = 1
-            set_intent(d)
-            choose(d, 'mana_shot')
-            self.assertFalse(d['finished'])
-            self.assertFalse(d['won'])
-            self.assertEqual(d['phase'], phase+1)
-            self.assertEqual(d['boss']['hp'], d['boss']['stats']['max_hp'])
-            self.assertEqual(d['rewards'], {})
         d['boss']['hp'] = 1
+        set_intent(d)
         choose(d, 'mana_shot')
         self.assertTrue(d['finished'])
         self.assertTrue(d['won'])
+        self.assertEqual(d['chaplain']['recoveries'],0)
 
     def test_ordinary_rewind_is_action_every_5_to_7_rounds_not_three_charges(self):
         d = encounter()
@@ -345,17 +338,25 @@ class ChaplainStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view['data']['boss']['level'], 25)
         self.assertNotIn('С 20 уровня.', view['encounter_rules'])
 
-    async def start(self):
+    async def start(self,*,legacy=False):
         self.db._arena_profile_locked(1, 10, True)
         self.db._grant_profile_xp_locked('personal_profiles', 1, 10, fighter_xp_limit())
         self.db.connection.execute("UPDATE personal_profiles SET class_id='mage',archclass_id='mage_archmage',archclass_stage=20,progression_level=20,progression_pending_level=0 WHERE user_id=10 AND chat_id=0")
         self.db.connection.commit()
         row = await self.db.arena_raid_create(1, 10, boss_id='chaplain')
-        return await self.db.arena_raid_setup(row['token'], 10, 'start')
+        row=await self.db.arena_raid_setup(row['token'], 10, 'start')
+        if legacy:
+            data=json.loads(row['data_json'])
+            data.pop('unified_version',None)
+            data.pop('action_queue_version',None)
+            self.db._raid_save_locked(row,data)
+            self.db.connection.commit()
+            row=self.db._raid_row_locked(row['token'])
+        return row
 
     async def test_private_checkpoint_hidden_and_invalid_anchor_rejected(self):
         await self.db.arena_combat_settings(10, enabled=False)
-        row = await self.start()
+        row = await self.start(legacy=True)
         view = await raid_view(self.db, row, 10)
         self.assertNotIn('_chaplain_snapshot', view['data'])
         self.assertNotIn('_chaplain_results', view['data'])
@@ -369,7 +370,7 @@ class ChaplainStoreTests(unittest.IsolatedAsyncioTestCase):
             await self.db.arena_raid_action(row['token'], 10, 1, 'defend')
 
     async def test_anchor_still_gets_defense_qte_and_stale_flow_is_invalid_after_rewind(self):
-        row = await self.start()
+        row = await self.start(legacy=True)
         data = json.loads(row['data_json'])
         data['players']['10']['fighter']['hp'] = data['players']['10']['fighter']['stats']['max_hp'] = 1000
         set_intent(data)
@@ -394,10 +395,12 @@ class ChaplainStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(current['chaplain']['rewinds'], 1)
         self.assertFalse(self.db._qte_valid_locked(flow))
 
-    async def test_false_victory_does_not_settle_database_rewards(self):
+    async def test_nonlethal_phase_transition_does_not_settle_database_rewards(self):
+        from arena_chaplain import transition
         row = await self.start()
         data = json.loads(row['data_json'])
-        data['boss']['hp'] = 0
+        data['boss']['hp'] = 1
+        self.assertTrue(transition(data))
         self.assertFalse(finish_if_needed(data))
         self.db._raid_save_locked(row, data)
         self.db.connection.commit()
@@ -405,11 +408,10 @@ class ChaplainStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.connection.execute('SELECT COUNT(*) FROM arena_raid_reward_cooldowns').fetchone()[0], 0)
         self.assertEqual(data['rewards'], {})
 
-    async def test_real_victory_settles_trophy_once_after_charges_exhausted(self):
+    async def test_early_lethal_victory_settles_trophy_once(self):
         row = await self.start()
         data = json.loads(row['data_json'])
         data['players']['10']['manual_turns'] = 2
-        data['chaplain'].update(phase=4, recoveries=3)
         data['boss']['hp'] = 0
         self.assertTrue(finish_if_needed(data))
         self.assertTrue(data['won'])

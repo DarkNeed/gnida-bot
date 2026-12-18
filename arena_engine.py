@@ -1064,9 +1064,6 @@ def validate_skill(state: dict, side_key: str, skill_id: str, skills=None) -> Sk
         skill_id not in side["loadout"] and skill_id != "bum_punch" and skill_id not in prayer_actions(side)
     ) or skill_id not in catalog:
         raise ValueError("Навык недоступен.")
-    target=state['sides']['b' if side_key=='a' else 'a']
-    if catalog[skill_id].hostile and target.get('nzd_ritual') and not target.get('nzd_ritual_complete'):
-        raise ValueError('Посмертную печать нельзя атаковать. Защищайся или используй поддержку до испытания.')
     if not side.get('rp_sandbox') and (not branch_skill_allowed(
         catalog[skill_id], side.get("archclass_id", ""), side["level"]
     ) or (

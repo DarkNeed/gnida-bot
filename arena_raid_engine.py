@@ -482,9 +482,6 @@ def finish_if_needed(data):
     if data.get('kind') == 'encounter':
         from arena_encounters import finish
         return finish(data)
-    if data.get('boss_id') == 'chaplain' and not data.get('finished'):
-        from arena_chaplain import intercept_end
-        intercept_end(data)
     living = alive_players(data)
     if data["boss"]["hp"] <= 0 or not living:
         data["finished"] = True

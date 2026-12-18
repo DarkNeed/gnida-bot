@@ -116,13 +116,13 @@ def set_intent(data):
     text = ('Переписать раунд: вместо атаки вернёт боевое состояние к началу предыдущего раунда. Закрепите результат!'
             if ordinary else CHAPLAIN_SKILLS[skill].name + (' — весь отряд.' if len(targets) > 1 else ' — отмеченный боец.'))
     if data['boss']['hp'] <= data['boss']['stats']['max_hp'] * .45 and phase < 4:
-        text += ' Часы идут назад: на 30% HP его здоровье будет восстановлено.'
+        text += ' Часы идут назад: на 30% HP он восстановит до 70% максимального здоровья, если доживёт до своего действия.'
     data['intent'] = dict(kind='chaplain_rewind' if ordinary else 'attack', skill=skill,
                           targets=targets, phase=phase, text=text, area=not ordinary and index != 0)
     data['dialogue'] = dict(speaker='КАПЕЛЛАН', text=(
         'Всё согласно регламенту.' if phase <= 2 else 'Ручное вмешательство.' if phase == 3 else
         'Последняя редакция. Исправления больше не принимаются.'),
-        warning='Обычный откат занимает действие босса. Фазовое восстановление возвращает только его HP.',
+        warning='Обычный откат занимает действие босса. При смене фазы урон сверх порога сохраняется.',
         persistent=True, id=f"chaplain:{data['round']}:{phase}")
 
 
@@ -204,7 +204,7 @@ def rewind(data):
     damage = max(0, checkpoint['boss']['hp'] - data['boss']['hp']) if 'damage' in kinds else 0
     results = (checkpoint.get('results', {}), data.get('_chaplain_results', {}))
     _restore_fighter(data['boss'], checkpoint['boss'])
-    data['boss']['hp'] = max(1, data['boss']['hp'] - damage)
+    data['boss']['hp'] = max(0, data['boss']['hp'] - damage)
     for key, snap in checkpoint['players'].items():
         p = data['players'][key]
         if p.get('withdrawn'):
@@ -231,31 +231,26 @@ def rewind(data):
     return True
 
 
-def intercept_end(data):
-    from arena_raid_engine import alive_players
-    memory = ensure(data)
-    if data['boss']['hp'] <= 0 and memory['phase'] < 4 and alive_players(data):
-        data['boss']['hp'] = 1
-        memory['pending_phase'] = True
-
-
 def transition(data):
     """Boss action boundary: only his HP/phase changes, never player fighters."""
     from arena_raid_engine import alive_players, log_event
     memory = ensure(data)
-    if (memory['phase'] >= 4 or not alive_players(data) or
-            not (memory.get('pending_phase') or data['boss']['hp'] <= data['boss']['stats']['max_hp'] * .30)):
+    boss=data['boss']
+    maximum=boss['stats']['max_hp']
+    threshold=maximum*3//10
+    if memory['phase']>=4 or not alive_players(data) or not 0<boss['hp']<=threshold:
         return False
     memory['phase'] += 1
     memory['recoveries'] += 1
     memory.pop('pending_phase', None)
     data['phase'] = memory['phase']
-    data['boss']['hp'] = data['boss']['stats']['max_hp']
+    restored=maximum-threshold
+    boss['hp']+=restored
     set_armor(data)
     data['_chaplain_transitioned'] = True
     for key in ('_chaplain_snapshot', '_chaplain_previous', '_chaplain_results'):
         data.pop(key, None)
-    log_event(data, 'boss', 'boss', 'Ваш результат не был сохранён. HP Капеллана полностью восстановлено. Состояние игроков не изменено.',
+    log_event(data, 'boss', 'boss', f'Капеллан переписал редакцию: +{restored} HP. Урон сверх порога сохранён.',
               chaplain_event='phase_restore', phase=memory['phase'])
     return True
 

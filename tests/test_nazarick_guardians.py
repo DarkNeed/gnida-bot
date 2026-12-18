@@ -116,18 +116,20 @@ class GuardianTests(unittest.TestCase):
             self.assertEqual(r['count'],f['count'])
             self.assertEqual(r['strikes'],list(range(f['strikes'])))
 
-    def test_two_phase_gate_survives_lethal_hit(self):
-        for who in GUARDIANS:
-            data,f,_=state(who);f['hp']=0;phases(data)
+    def test_nonlethal_threshold_does_not_restore_hp_and_lethal_hit_kills(self):
+        for who in set(GUARDIANS)-{'victim'}:
+            data,f,_=state(who);f['hp']=11;phases(data)
             self.assertEqual(f['nzd_phase'],2)
-            self.assertGreater(f['hp'],0)
-            self.assertEqual(len(f['loadout']),1 if who=='victim' else 10)
+            self.assertEqual(f['hp'],11)
+            self.assertEqual(len(f['loadout']),10)
+            data,f,_=state(who);f['hp']=0;phases(data)
+            self.assertEqual((f['nzd_phase'],f['hp']),(1,0))
 
     def test_victim_is_a_finite_postmortem_trial_not_another_health_bar(self):
         from arena_encounters import finish
         data,f,target=state('victim');f['hp']=0;phases(data)
         self.assertTrue(f['nzd_ritual']);self.assertEqual(f['stats']['max_hp'],1)
-        f['hp']=0;self.assertFalse(finish(data));self.assertEqual(f['hp'],1)
+        self.assertFalse(finish(data));self.assertEqual(f['hp'],1)
         self.assertFalse(allows_effect(f,dict(kind='stun')))
         native_attack(f,target,'nz_victim_p2_4',CATALOG,random.Random(1),raid_context=data)
         self.assertTrue(f['nzd_ritual_complete']);self.assertEqual(f['hp'],0)
@@ -141,7 +143,8 @@ class GuardianTests(unittest.TestCase):
             intents(data)
             q.initialize(data,CATALOG)
             self.assertIn('_p1_',q.clock(data)['pending'][0]['skill'])
-            f['hp']=0;q._finish(data);q.initialize(data,CATALOG)
+            f['hp']=0 if who=='victim' else 1
+            q._finish(data);q.initialize(data,CATALOG)
             self.assertIn('_p2_',q.clock(data)['pending'][0]['skill'])
             for _ in range(14):
                 if data.get('finished'):break
@@ -209,22 +212,15 @@ class GuardianTests(unittest.TestCase):
             self.assertGreater(len(attacks),5)
             self.assertFalse(any('Каст сорван' in e['text'] for e in data['log'][-15:]))
 
-    def test_ritual_cannot_be_restarted_by_spamming_attacks(self):
+    def test_destroyed_ritual_cannot_restart_and_can_be_targeted(self):
         import arena_unified_queue as q
         from arena_engine import validate_skill
+        from arena_encounters import finish
         data,f,target=state('victim');data['unified_version']=3
         target['hp']=target['stats']['max_hp']=1000000
         f.update(hp=0,resource=0);phases(data)
         attack=next(sid for sid in target['loadout'] if CATALOG[sid].hostile)
-        for _ in range(10):
-            with self.assertRaisesRegex(ValueError,'печать нельзя атаковать'):
-                validate_skill(q.pair(target,f),'a',attack,CATALOG)
-            self.assertEqual(f['hp'],1)
-        intents(data);q.initialize(data,CATALOG)
-        end=q.clock(data)['pending'][0]['end']
-        for _ in range(20):
-            if data.get('finished'):break
-            for key in q.ready(data):q.submit(data,key,'defend','e1',CATALOG,ident=q.choice(data,key))
-            q.advance(data,CATALOG)
-        self.assertTrue(data.get('won'));self.assertTrue(f.get('nzd_ritual_complete'))
-        self.assertGreaterEqual(q.clock(data)['time'],end)
+        self.assertEqual(validate_skill(q.pair(target,f),'a',attack,CATALOG).skill_id,attack)
+        f['hp']=0
+        self.assertTrue(finish(data))
+        self.assertTrue(data.get('won'));self.assertEqual(f['hp'],0)

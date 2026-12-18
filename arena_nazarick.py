@@ -303,19 +303,23 @@ def progress(data):
     if not alive_players(data):
         offer_blessing(data)
         return True
-    if six_phase_ainz(data) and phase<6:
-        threshold=round(data['boss']['stats']['max_hp']*(6-phase)/6)
-        if data['boss']['hp']<=threshold:
+    hp=data['boss']['hp']
+    if hp>0 and six_phase_ainz(data) and phase<6:
+        maximum=data['boss']['stats']['max_hp']
+        new_phase=phase
+        while new_phase<6 and hp<=round(maximum*(6-new_phase)/6):
+            new_phase+=1
+        if new_phase>phase:
             from arena_ainz_phases import PHASES,configure
-            m['phase']=data['phase']=phase+1
-            data['boss']['hp']=threshold
+            m['phase']=data['phase']=new_phase
             configure(data)
             set_intent(data)
-            log_event(data,'boss','boss',f'Фаза {phase+1}/6 — '+PHASES[phase]['name']+'. '+PHASES[phase]['quote'],nazarick_event='phase')
+            spec=PHASES[new_phase-1]
+            log_event(data,'boss','boss',f'Фаза {new_phase}/6 — '+spec['name']+'. '+spec['quote'],nazarick_event='phase')
             return True
-    if not six_phase_ainz(data) and phase==1 and data['boss']['hp']<=data['boss']['stats']['max_hp']*.5:
+    if hp>0 and not six_phase_ainz(data) and phase==1 and hp<=data['boss']['stats']['max_hp']*.5:
         m['phase']=data['phase']=2
-        data['boss']['hp']=max(round(data['boss']['stats']['max_hp']*.5),data['boss']['hp'])
+        set_intent(data)
         log_event(data,'boss','boss',QUOTES[who][1],nazarick_event='phase')
         return True
     if data['boss']['hp']<=0:

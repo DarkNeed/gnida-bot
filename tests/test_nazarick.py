@@ -29,20 +29,22 @@ class GauntletTests(unittest.TestCase):
         from handlers.raids import RAID_RE,raid_boss_id
         for command in('/рейд аинз','/рейд назарик','/raid ainz','/рейд@GnidoBot Айнз'):
             self.assertEqual(raid_boss_id(RAID_RE.fullmatch(command)),'nazarick')
-    def test_order_and_burst_phase_barrier(self):
+    def test_order_and_overflow_across_phase_thresholds(self):
         d=encounter()
         for stage,who in enumerate(ORDER):
             self.assertEqual(d['nazarick']['stage'],stage)
             self.assertEqual(d['boss']['nz_owner'],who)
             self.assertEqual(d['nazarick']['phase'],1)
-            d['boss']['hp']=0
+            hp=round(d['boss']['stats']['max_hp']*(5/6 if stage==4 else .5))-11
+            d['boss']['hp']=hp
             self.assertFalse(finish_if_needed(d))
-            choose(d)
+            progress(d)
             self.assertEqual(d['nazarick']['phase'],2)
-            self.assertEqual(d['boss']['hp'],round(d['boss']['stats']['max_hp']*(5/6 if stage==4 else .5)))
+            self.assertEqual(d['boss']['hp'],hp)
             if stage==4:
                 for phase in range(3,7):
-                    d['boss']['hp']=0;choose(d)
+                    d['boss']['hp']=round(d['boss']['stats']['max_hp']*(7-phase)/6)-11
+                    progress(d)
                     self.assertEqual(d['nazarick']['phase'],phase)
                     self.assertFalse(d['finished'])
             d['boss']['hp']=0
@@ -87,7 +89,9 @@ class GauntletTests(unittest.TestCase):
         set_intent(d);self.assertEqual(len(d['enemy_intents']),3)
         d['enemies']['boss_knight']['hp']=0
         summon(d);self.assertEqual(d['enemies']['boss_knight']['hp'],0)
-        d['round']+=4;summon(d);self.assertGreater(d['enemies']['boss_knight']['hp'],0)
+        d['enemies']['boss_lich']['hp']=0
+        d['boss']['own_turns']=d['nazarick']['ainz_summon_ready']
+        summon(d);self.assertGreater(d['enemies']['boss_knight']['hp'],0)
         self.assertEqual(len(d['enemies']),3)
 
     def test_no_unannounced_attack_on_transition(self):
@@ -344,7 +348,8 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         self.row=await self.db.arena_raid_setup(row['token'],10,'start')
         # These tests cover the saved sequential-proof format. The shared native
         # defense and new boss scheduling have separate integration tests.
-        d=json.loads(self.row['data_json']);d.pop('action_queue_version')
+        d=json.loads(self.row['data_json']);d.pop('action_queue_version');d.pop('unified_version',None)
+        d['nazarick'].pop('ainz_version',None)
         self.db._raid_save_locked(self.row,d);self.db.connection.commit()
         self.row=self.db._raid_row_locked(row['token'])
 
@@ -370,7 +375,8 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         await self.db.arena_interactive_raid(self.row['token'],10,d['round'],'defend',target='boss')
         flow=self.db._qte_load_locked('raid',self.row['token'],10);stage=flow['stages'][0]
         self.assertEqual(stage['profile']['base_id'],'nz_ainz_p1_0')
-        self.assertAlmostEqual(stage['expires']-stage['started'],27.8,places=5)
+        # 27.8 s of play plus the server's 8 s submission grace.
+        self.assertAlmostEqual(stage['expires']-stage['started'],35.8,places=5)
         stage=deepcopy(stage);stage.update(started=time.time()-25,expires=time.time()+20)
         stream=Stream(stage,None)
         stream.accept(dict(type='data',id=stage['id'],tick=2376,inputs=[],ended=True))

@@ -178,27 +178,30 @@ def advance_phase(data,skills):
     if boss is None:
         return
     phase, hp = boss['winter_phase'], boss['stats']['max_hp']
-    if phase==3 or boss['hp'] > round(hp*(.66 if phase==1 else .30)):
+    if boss['hp']<=0:
+        return
+    next_phase=max(phase,3 if boss['hp']<=round(hp*.30) else 2 if boss['hp']<=round(hp*.66) else 1)
+    if next_phase==phase:
         return
     key = boss['enemy_id']
-    boss['hp'] = max(1, boss['hp'], round(hp*.30)+1 if phase==1 else 1)
-    boss.update(winter_phase=phase+1,winter_phase_at=boss['own_turns'],winter_role=PHASES[phase])
+    index=next_phase-1
+    boss.update(winter_phase=next_phase,winter_phase_at=boss['own_turns'],winter_role=PHASES[index])
     hard=data['winter'].get('hard')
-    boss['stats']['speed'] = ((22,27,33) if hard else (16,22,27))[phase]
+    boss['stats']['speed'] = ((22,27,33) if hard else (16,22,27))[index]
     boss['effects'] = [e for e in boss['effects'] if not e['id'].startswith(('winter_peel','winter_open'))]
-    data['phase'] = phase+1
-    data['dialogue'] = dict(speaker=BOSS,text=QUOTES[phase],persistent=True,id='winter-phase-'+str(phase+1))
+    data['phase'] = next_phase
+    data['dialogue'] = dict(speaker=BOSS,text=QUOTES[index],persistent=True,id='winter-phase-'+str(next_phase))
     q = clock(data)
     q['pending'] = [e for e in q['pending'] if e['actor']!=key]
     if hard:
-        summon_pair(data,phase+1)
+        summon_pair(data,next_phase)
     for other in units.values():
         if other.get('winter_unit') not in ('boss','puddle') and other['hp']<=0 and phase==1:
             # A new independent artillery source arrives in phase two.
             if other.get('winter_reserve'):
                 other['hp'] = other['stats']['max_hp']
     intents(data)
-    log_event(data,key,key,'Фаза '+str(phase+1)+' · '+PHASES[phase]+'. '+QUOTES[phase],winter_event='phase')
+    log_event(data,key,key,'Фаза '+str(next_phase)+' · '+PHASES[index]+'. '+QUOTES[index],winter_event='phase')
 
 
 def guard_perks(data,released,guards):

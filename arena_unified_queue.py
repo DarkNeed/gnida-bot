@@ -68,8 +68,7 @@ def cast_team(data):
 
 def _summon_target(fighters, team, owner, preferred):
     foes = [key for key, fighter in fighters.items() if team(key) != team(owner)
-            and fighter['hp'] > 0 and not fighter.get('is_summon')
-            and (not fighter.get('nzd_ritual') or fighter.get('nzd_ritual_complete'))]
+            and fighter['hp'] > 0 and not fighter.get('is_summon')]
     return preferred if preferred in foes else next(iter(foes), None)
 
 

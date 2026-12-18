@@ -25,26 +25,55 @@ def encounter(phase=1,size=1):
 
 
 class AinzPhaseTests(unittest.TestCase):
-    def test_six_real_health_barriers_and_final_victory(self):
+    def test_six_phases_keep_overflow_damage(self):
         d=encounter();saved=deepcopy(d['players'])
         hp=d['boss']['stats']['max_hp']
         for phase in range(2,7):
-            d['boss']['hp']=0
+            remaining=round(hp*(7-phase)/6)-17
+            d['boss']['hp']=remaining
             self.assertTrue(progress(d))
             self.assertEqual(d['nazarick']['phase'],phase)
-            self.assertEqual(d['boss']['hp'],round(hp*(7-phase)/6))
+            self.assertEqual(d['boss']['hp'],remaining)
             self.assertFalse(d['finished'])
             self.assertFalse(progress(d))
             self.assertEqual(d['players'],saved)
         d['boss']['hp']=0;progress(d)
         self.assertTrue(d['finished']);self.assertTrue(d['won'])
 
+    def test_burst_skips_crossed_forms_and_lethal_hit_finishes_immediately(self):
+        d=encounter()
+        d['boss']['hp']=210
+        self.assertTrue(progress(d))
+        self.assertEqual((d['nazarick']['phase'],d['boss']['hp']),(6,210))
+        self.assertTrue(all(s.startswith('nz_ainz6_p6_') for s in d['boss']['loadout']))
+        d=encounter()
+        d['boss']['hp']=0;progress(d)
+        self.assertTrue(d['won'])
+
+    def test_ainz_can_bleed_and_keeps_effect_when_changing_forms(self):
+        from arena_nazarick_guardians import allows_effect,install
+        from arena_raid_engine import native_attack
+        from arena_engine import Skill
+        d=encounter();boss=d['boss']
+        install(boss,'ainz',legacy=True)
+        self.assertTrue(allows_effect(boss,dict(kind='bleed')))
+        self.assertFalse(allows_effect(boss,dict(kind='plague_infect')))
+        source=d['players']['10']['fighter']
+        effect=dict(id='test_bleed',kind='bleed',target='enemy',value=7,turns=3)
+        skills={**BUILTIN_SKILLS,'test_bleed':Skill('test_bleed','Тестовый разрез','mage',1,'magic',1,100,0,0,(effect,))}
+        source['loadout'].append('test_bleed')
+        native_attack(source,boss,'test_bleed',skills,random.Random(1),raid_context=d)
+        self.assertIn('test_bleed',[e['id'] for e in boss['effects']])
+        boss['hp']=700;progress(d)
+        self.assertIn('test_bleed',[e['id'] for e in boss['effects']])
+
     def test_legacy_snapshot_still_has_two_phases(self):
         d=encounter();d['nazarick'].pop('ainz_version');load_stage(d)
         self.assertEqual(d['boss']['stats']['max_hp'],1100)
         self.assertTrue(d['intent']['skill'].startswith('nz_ainz_p1'))
-        d['boss']['hp']=0;progress(d)
+        d['boss']['hp']=423;progress(d)
         self.assertEqual(d['nazarick']['phase'],2)
+        self.assertEqual(d['boss']['hp'],423)
         d['boss']['hp']=0;progress(d)
         self.assertTrue(d['finished'])
 

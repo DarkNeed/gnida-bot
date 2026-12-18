@@ -127,6 +127,19 @@ class WinterLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual((await self.act('continue',previous=token))['token'],token)
         self.assertEqual(winter.wallet(self.db,self.year+1,10)['slices'],0)
 
+    async def test_boss_keeps_hp_and_skips_crossed_phase(self):
+        from arena_winter_combat import advance_phase
+        token=(await self.act('boss',party=True))['token']
+        row=await self.db.arena_raid_setup(token,10,'start')
+        data=json.loads(row['data_json'])
+        boss=data['enemies']['e1']
+        boss['hp']=0
+        advance_phase(data,{})
+        self.assertEqual((boss['hp'],boss['winter_phase']),(0,1))
+        boss['hp']=27
+        advance_phase(data,{})
+        self.assertEqual((boss['hp'],boss['winter_phase']),(27,3))
+
     async def test_hard_boss_group_gate_personal_rewards_and_crown(self):
         await self.act('hard_boss',status=400)
         await self.act('boss',status=400,phase=3)

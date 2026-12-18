@@ -72,7 +72,7 @@ def build_skills(Skill):
                 key=f'nz_{who}_p{phase}_{move}'
                 support=move==3
                 hint=(SUPPORT[who][2] if support else PATTERN_HINTS[who][move] if move<3 else SIGNATURE_HINTS[who])
-                if who=='victim' and phase==2 and move==4:hint='Посмертное испытание длится 45 секунд: шесть частей — цепи, рои, рассечения, стены, вращающиеся печати и финал. Переживи ритуал; атаковать саму печать нельзя.'
+                if who=='victim' and phase==2 and move==4:hint='Посмертное испытание длится 45 секунд: шесть частей — цепи, рои, рассечения, стены, вращающиеся печати и финал. Печать можно разбить до того, как она сработает.'
                 effects=[]
                 if support:
                     kind,value,_=SUPPORT[who]
@@ -147,12 +147,11 @@ def configure_enemy(f,who,count):
     if who in ('aura','cz'):f['stats']['speed']=26
 
 def phases(data):
-    """Gate a guardian once. Victim dies into the ritual rather than skipping it."""
+    """Living guardians change form at their actual HP; Victim leaves a separate seal."""
     if not data.get('nazarick_run_id'):return
     for f in data.get('enemies',{}).values():
         who=f.get('nzd_guardian')
-        if who=='victim' and f.get('nzd_ritual') and not f.get('nzd_ritual_complete'):
-            f['hp']=1
+        if who=='victim' and f.get('nzd_ritual') and not f.get('nzd_ritual_complete') and f['hp']>0:
             # The postmortem seal is an autonomous one-shot script, not the
             # exhausted caster's remaining mana. Also repairs older demo saves.
             f['resource']=max(f.get('resource',0),30)
@@ -160,16 +159,17 @@ def phases(data):
             continue
         if not who or f.get('nzd_phase')!=1:continue
         threshold=0 if who=='victim' else f['stats']['max_hp']*.5
-        if f['hp']<=threshold:
+        if f['hp']<=threshold and (f['hp']>0 or who=='victim'):
             if who=='victim':
                 f['stats']['max_hp']=1
+                f['hp']=1
                 f['stats']['magic_attack']=22
                 f['name']='Защитный ритуал Виктима'
                 f['nzd_ritual']=True
                 f['resource']=f['stats']['resource_max']
                 f['effects']=[]
                 install(f,who)
-            f.update(nzd_phase=2,hp=max(1,round(f['stats']['max_hp']*(1 if who=='victim' else .5))),
+            f.update(nzd_phase=2,
                 loadout=[f'nz_{who}_p{p}_{i}' for p in (1,2) for i in range(len(MOVES[who][p-1]))],rp_ai_index=0)
             if who=='victim':f['loadout']=['nz_victim_p2_4']
             from arena_raid_engine import log_event

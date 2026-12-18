@@ -53,7 +53,7 @@ LEGACY_PASSIVES={
  'demiurge':(('Архидемон','Горение не действует. Магическая защита +18%.',('magic_defense_pct',.18)),('Повелитель приспешников','Приказы, пентаграммы и призывы используют собственные боевые сценарии.',None)),
  'albedo':(('Неприступная стена','Обе защиты +20%.',('physical_defense_pct',.20)),('Гермес Трисмегист','Магическая защита +20%; удерживает переднюю линию, но не неуязвима.',('magic_defense_pct',.20))),
  'pandora':(('Актёр','Уклонение +3. Смена облика и копирование атак сохраняются.',('evasion_flat',3)),('Совершенная имитация','Заимствованные атаки медленнее и слабее оригинала Аинза.',None)),
- 'ainz':(('Король-колдун','Прямой входящий урон −12%.',('incoming_damage_multiplier',.88)),('Владыка нежити','Кровотечение, чума и ментальный контроль не действуют; фазы и посох сохраняют свои сценарии.',None)),
+ 'ainz':(('Король-колдун','Прямой входящий урон −12%.',('incoming_damage_multiplier',.88)),('Владыка нежити','Чума и ментальный контроль не действуют; фазы и посох сохраняют свои сценарии.',None)),
 }
 
 def install(f,who,legacy=False):
@@ -81,7 +81,7 @@ def allows_effect(f,e):
     immune=set()
     if f.get('nzd_ritual'):return False
     if who in ('gargantua','cz','yuri','shalltear','ainz'):immune|={'plague_infect','plague_fever','plague_spores'}
-    if who in ('gargantua','yuri','shalltear','ainz'):immune.add('bleed')
+    if who in ('gargantua','yuri','shalltear'):immune.add('bleed')
     if who in ('gargantua','cz','ainz'):immune|={'stun','charm','charmed','taunt'}
     if who=='demiurge':immune.add('burn')
     return e['kind'] not in immune

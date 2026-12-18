@@ -85,7 +85,7 @@ class DungeonTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(run['checkpoint'],index+1)
             await self.db.nazarick_action(run['id'],10,'leave',run['revision'])
 
-    async def test_guardian_attacks_and_two_phase_gate(self):
+    async def test_guardian_attacks_and_two_phases_preserve_health(self):
         for index in (3,4,5,7,9,10,11):
             run=await self.start(await self.create(index))
             raid=self.db._raid_row_locked(run['battle']);data=json.loads(raid['data_json'])
@@ -98,9 +98,9 @@ class DungeonTests(unittest.IsolatedAsyncioTestCase):
                 q.advance(data,{**BOSS_SKILLS,**BUILTIN_SKILLS})
             self.assertTrue(any(e.get('skill','').startswith('nz_') for e in data['log']))
             self.assertFalse(any('стало недоступно' in e['text'] for e in data['log']))
-            for f in data['enemies'].values():f['hp']=0
+            for f in data['enemies'].values():f['hp']=0 if f['nzd_guardian']=='victim' else 1
             from arena_encounters import finish
-            self.assertFalse(finish(data));self.assertTrue(all(f['nzd_phase']==2 and f['hp']>0 for f in data['enemies'].values()))
+            self.assertFalse(finish(data));self.assertTrue(all(f['nzd_phase']==2 and f['hp']==1 for f in data['enemies'].values()))
             run=await self.finish(run,True)
             await self.db.nazarick_action(run['id'],10,'leave',run['revision'])
 

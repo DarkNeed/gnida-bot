@@ -110,6 +110,13 @@ out=JSON.stringify([statusSide('a').name,statusSide('raid:boss').name,statusSide
     def test_empty_legacy_side_has_no_icons(self):
         self.assertEqual(self.statuses({}), [])
 
+    def test_ainz_bleed_tooltip_is_specific_to_him(self):
+        side=dict(effects=[dict(id='slash',kind='bleed',value=7,duration=3)])
+        line='Кровотечение у скелета? Я чё, упоротый?'
+        self.assertIn(line,self.statuses(dict(side,nz_owner='ainz'))[0]['detail'])
+        self.assertIn('7 урона',self.statuses(dict(side,nzd_legacy='ainz'))[0]['detail'])
+        self.assertNotIn(line,self.statuses(side)[0]['detail'])
+
     def test_archmage_echo_progress_and_ready_tooltip(self):
         side = dict(class_id='mage', archclass_id='mage_archmage', level=10)
         for memory, count, name in (

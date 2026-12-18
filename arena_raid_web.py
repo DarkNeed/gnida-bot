@@ -165,7 +165,7 @@ async def raid_view(db, row, actor):
                        next((k for k,p in data['players'].items() if p['fighter'] is side), ''), variant)}
                        if data.get('unified_version') == 3 and not boss else {}),
                     evolution=info,
-                    unavailable_reason=('Посмертную печать нельзя атаковать — переживи испытание.' if not boss and variant.hostile and target.get('nzd_ritual') and not target.get('nzd_ritual_complete') else roulette_block or skill_restriction(side, variant)),
+                    unavailable_reason=(roulette_block or skill_restriction(side, variant)),
                 )
             )
 
