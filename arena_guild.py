@@ -193,10 +193,14 @@ class GuildMixin:
         cities.start(self,row,now,raid_day(now))
         classes,skills=self._fighter_catalog_locked()
         fighters=create_raid_state(members,sources,classes,skills,'iron')['players']
+        from arena_city_services import consume_meal
         for key,p in fighters.items():
             p['character_slot']=self._character_active_locked(p['actor_id'])
             p['fighter']['name']=self.connection.execute('SELECT display_name FROM users WHERE chat_id=? AND user_id=?',(row['chat_id'],int(key))).fetchone()['display_name']
             if c.get('calibration'):self.connection.execute('UPDATE guild_hunters SET calibrated=1 WHERE actor_id=?',(int(key),))
+            else:
+                meal=consume_meal(self,row['chat_id'],int(key),now,p['fighter'])
+                if meal:d['history'].append(f"{p['fighter']['name']} · ужин из таверны: {meal}.")
         d['players']=fighters;d['sources']=sources;d['nodes']=make_map(c,secrets.randbits(64));d['cult_activity_started']=time.time()
         d['position']='start' if c['kind']=='dungeon' else None
         row['status']='active';row['expires']=int(time.time())+RUN_SECONDS
@@ -432,6 +436,9 @@ class GuildMixin:
                 full_reward=bool(success and full),reward_day=reward_mode['day'],reputation=reputation,rank=RANKS[h['rank']],rank_before=RANKS[rank_before])
             if commission:result['city_commission']=commission
             if success and full and not c.get('calibration'):
+                from arena_city_services import grant_temper
+                temper=grant_temper(self,row['chat_id'],city,actor,c['biome'])
+                if temper:result['loot']+=' · местный реагент: «'+temper+'»'
                 result['cult_contribution'] = self._cult_award_locked(row['chat_id'], actor, 'guild',
                     started=d.get('cult_activity_started', row['created']), party=cult_party)
             self.connection.execute('INSERT INTO guild_settlements VALUES(?,?,?)',(row['id'],actor,json.dumps(result,ensure_ascii=False)));results[str(actor)]=result
@@ -453,6 +460,8 @@ class GuildMixin:
         d['players']=deepcopy(battle['players']);d['battle']=None
         node=next(n for n in d['nodes'] if n['id']==battle['guild_node'])
         if battle['won']:
+            from arena_city_services import after_guild_win
+            after_guild_win(d['players'])
             node['cleared']=True
             if node.get('ambush')=='chest_mimic':
                 amount=35+RANKS.index(d['contract']['rank'])*20

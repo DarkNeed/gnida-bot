@@ -60,6 +60,7 @@ OPTIONAL_ASSETS = (
     "kingdom.js", "kingdom-map.js", "kingdom-army.js", "kingdom-diplomacy.js",
     "kingdom-diplomacy.css", "kingdom-budget.js", "kingdom-budget.css", "kingdom.css",
     "city-casino.js", "city-casino.css",
+    "city-services.js", "city-services.css",
     "equipment.js", "equipment.css", "qte-casino-view", "qte-casino-chance",
     "qte-casino-chance.css", "qte-block/engine", "qte-block-view", "rp-client", "rp.css",
 )
@@ -121,6 +122,8 @@ def _render_arena_index(root: Path, signature: tuple) -> tuple[str, str]:
         .replace('href="/static/kingdom.css"', f'href="/static/kingdom.css?v={version}"')
         .replace('src="/static/city-casino.js"', f'src="/static/city-casino.js?v={version}"')
         .replace('href="/static/city-casino.css"', f'href="/static/city-casino.css?v={version}"')
+        .replace('src="/static/city-services.js"', f'src="/static/city-services.js?v={version}"')
+        .replace('href="/static/city-services.css"', f'href="/static/city-services.css?v={version}"')
         .replace('src="/static/equipment.js"', f'src="/static/equipment.js?v={version}"')
         .replace('href="/static/equipment.css"', f'href="/static/equipment.css?v={version}"')
         .replace('src="/static/qte-casino-view.js"', f'src="/static/qte-casino-view.js?v={version}"')

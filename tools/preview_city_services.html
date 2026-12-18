@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Каменный брод · таверна и кузня</title>
+<link rel="stylesheet" href="/static/city-casino.css"><link rel="stylesheet" href="/static/city-services.css">
+<style>body{background:#100e0b;color:#ead0a6;margin:10px;font:15px system-ui}nav{max-width:1010px;margin:12px auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}nav button{padding:9px 14px;border-radius:9px;background:#30231d;border:1px solid #8b633d;color:#ffe4be;font:inherit;cursor:pointer}main>p{max-width:1000px;margin:auto}</style>
+<nav aria-label="Постройки"><span>ДЕМО · КАМЕННЫЙ БРОД</span><button type="button" data-kind="inn">Таверна</button><button type="button" data-kind="forge">Кузня</button></nav>
+<main id="demo-app"></main>
+<script src="/static/city-services.js"></script>
+<script>
+ const app=document.getElementById('demo-app');let previous;
+ async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const v=await r.json();if(!r.ok)throw Object.assign(new Error(v.error),{status:r.status});return v;}
+ function note(text){app.innerHTML='<p></p>';app.firstChild.textContent=text;}
+ function show(kind){previous?.abort();previous=new AbortController();CityServices.open({app,chat:-802,town:'demo',name:'Каменный брод',kind,api,signal:previous.signal,onExit:()=>note('Выбери таверну или кузню вверху.'),onGuild:()=>note('Доска заказов открывается в основном мини-приложении. Вернись в таверну через верхнюю кнопку.'),onEquipment:()=>note('Полный инвентарь открывается в арене. В кузне доступны тестовые вещи.'),onBattle:()=>note('Сам бой открывается в арене бота.')});}
+ const selected=()=>location.hash==='#forge'?'forge':'inn';
+ document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{
+   const kind=b.dataset.kind;
+   if(location.hash!==`#${kind}`) history.replaceState(null,'',`#${kind}`);
+   show(kind);
+ });
+ addEventListener('hashchange',()=>show(selected()));show(selected());
+</script>
+</html>

@@ -250,6 +250,8 @@ class KingdomSiegeMixin:
                     return
                 cities.collect_rent(self,raid_day(now))
                 casino.sweep(self,now)
+                self.connection.execute('DELETE FROM city_service_requests WHERE created<?',(now-2*86400,))
+                self.connection.execute('DELETE FROM city_defense_help WHERE deadline<?',(now-8*86400,))
                 due=self.connection.execute('''SELECT t.id,t.chat FROM kingdom_towns t LEFT JOIN city_invasions i ON i.town=t.id
                     WHERE i.town IS NULL OR (i.state='quiet' AND i.next_check<=?) OR (i.state='warning' AND i.deadline<=?)''',
                     (now,now)).fetchall()

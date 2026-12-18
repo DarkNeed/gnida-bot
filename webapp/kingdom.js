@@ -288,9 +288,9 @@
     +(board?btn('Открыть доску','cityboard:'+id,busy||board.occupied,'k-quiet'):'')+(mine&&cost?btn((board?'Расширить доску':'Построить гильдию')+' · '+number(cost)+' ₣','cityguild',busy||municipal()<cost,'k-quiet'):'')
     +(mine&&board?'<input id="k-city-guild-name" aria-label="Название гильдии" maxlength="36" value="'+esc(board.name)+'">'+btn('Переименовать','cityguildname',busy,'k-quiet'):'')+'</article>'
     :home?.building?'<article class="k-city-square">'+icon('hall')+'<strong>'+esc(home.building.name)+'</strong><p>'+esc(home.building.text)+'</p>'+
-     (home.building.kind==='forge'?btn('К снаряжению','cityforge',busy,'k-secondary'):
+     (home.building.kind==='forge'?btn('Войти в кузню','cityservice:forge',busy,'k-secondary'):
       home.building.kind==='casino'?btn('Войти в игорный дом','citycasino',false,'k-secondary'):
-      board?btn('Местные заказы','cityboard:'+id,busy||board.occupied,'k-secondary'):'<p>Гильдия пока не построена.</p>')+'</article>'
+      btn('Войти в таверну','cityservice:inn',busy,'k-secondary'))+'</article>'
     :home?'<article class="k-city-home k-home-'+esc(home.resident?.style||'wood')+(home.own?' self':'')+'">'+icon('hall')+'<strong>'+esc(home.resident?.name||'Свободный участок')+'</strong><small>Участок №'+home.plot+'</small>'
       +(home.own?'<label>Облик дома <select id="k-home-style">'+options({wood:'Дерево',stone:'Камень',blue:'Синяя крыша'},home.resident.style)+'</select></label>'+btn('Сохранить','homestyle',busy,'k-quiet'):
          !home.resident?btn(view.home?'Переехать':'Поселиться','homeplot:'+home.plot,busy||moveLocked(),'k-quiet')+
@@ -438,8 +438,13 @@
    if(cmd==='founding'&&!t){founding=!founding;if(founding){const land=view.tiles.find(p=>p.can_found);if(land){selected={q:land.q,r:land.r};inspecting=true;cameraFocus=true;}}render();return;}
    if(cmd==='regionfocus'){const p=arg==='starter'?view.starter_city:view.regions.find(a=>a.id===arg);if(p){interior=null;tab='map';selected={q:p.q,r:p.r};inspecting=true;cameraFocus=true;render();}return;}
    if(cmd==='cityboard'){controller.abort();await context.onGuild?.(chat,'',arg);return;}
-   if(cmd==='cityforge'&&interior?.homes.some(h=>String(h.plot)===cityTile&&h.building?.kind==='forge')){
-    controller.abort();await context.onEquipment?.(chat);return;
+   if(cmd==='cityservice'&&interior?.homes.some(h=>String(h.plot)===cityTile&&h.building?.kind===arg)){
+    casinoOpen=true;
+    window.CityServices.open({app,chat,town:interior.id,kind:arg,name:interior.name,api,signal:controller.signal,
+     onExit:()=>{casinoOpen=false;render();load().catch(()=>{});},
+     onGuild:(run,city)=>{controller.abort();return context.onGuild?.(chat,run,city);},
+     onEquipment:()=>{controller.abort();return context.onEquipment?.(chat);},
+     onBattle:token=>{controller.abort();return context.onRaid?.(token);}});return;
    }
    if(cmd==='citycasino'&&interior?.homes.some(h=>String(h.plot)===cityTile&&h.building?.kind==='casino')){
     casinoOpen=true;

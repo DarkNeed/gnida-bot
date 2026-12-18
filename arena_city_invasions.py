@@ -80,37 +80,60 @@ def state(db, town, now):
     return dict(row,**threat,loss=loss)
 
 
-def defend(db, town, actor, now):
-    from arena_encounters import create_encounter, set_intents
-    from arena_guild_rules import CONTRACTS, art, mob_templates
-    from arena_raid import RAID_ROUND_SECONDS
-    from arena_raid_engine import BOSS_SKILLS
-    info=state(db,town,now)
-    if info['state']=='quiet':raise ValueError('Городу сейчас никто не угрожает.')
-    if info['battle']:raise ValueError('Бой за поселение уже идёт.')
-    chat=town['chat']
-    if db._arena_busy_locked(chat,actor):raise ValueError('Сначала завершите текущий бой.')
-    db._arena_require_choice_locked(chat,actor,True)
-    source=db._arena_source_locked(chat,actor,actor,False,True)
+def _templates(info, size=1):
+    from arena_guild_rules import CONTRACTS, mob_templates
     rank=info['rank'];contract=CONTRACTS[rank.lower()+'_hunt']
     template=[]
     for i in range(info['monsters']):
-        mob=mob_templates(contract,dict(kind='boss'),1)[0]
+        mob=mob_templates(contract,dict(kind='boss'),size)[0]
         stats=mob['definition']['stats'];growth=info['territory']-1
         stats['max_hp']=round(stats['max_hp']*(1+growth*.07)*(1 if i==0 else .60))
         for key in ('physical_attack','magic_attack'):
             stats[key]=round(stats[key]*(1+growth*.04)*(1 if i==0 else .85))
         if i==0:mob['definition']['name']+=' · вожак набега'
         template.append(mob)
+    return template
+
+
+def wave(info):
+    return [dict(name=t['definition']['name'],id=t['guild_monster']) for t in _templates(info)]
+
+
+def defend(db, town, actor, now, *, party=None):
+    from arena_encounters import create_encounter, set_intents
+    from arena_guild_rules import art
+    from arena_raid import RAID_ROUND_SECONDS
+    from arena_raid_engine import BOSS_SKILLS
+    from arena_city_services import kit_for
+    info=state(db,town,now)
+    if info['state']=='quiet':raise ValueError('Городу сейчас никто не угрожает.')
+    if info['battle']:raise ValueError('Бой за поселение уже идёт.')
+    chat=town['chat'];users=list(dict.fromkeys(party or [actor]));members=[];sources=[]
+    if actor not in users or len(users)>3:raise ValueError('Нужен отряд до трёх игроков.')
+    for user in users:
+        if db._arena_busy_locked(chat,user):raise ValueError('Один из защитников уже в другом бою.')
+        db._arena_require_choice_locked(chat,user,True)
+        sources.append(db._arena_source_locked(chat,user,user,False,True))
+        members.append(dict(actor_id=user,fighter_id=user,personal=True,slave_owner=user))
+    template=_templates(info,len(users))
+    kit=kit_for(db,town['id'],info['deadline'])
+    kit=kit['kind'] if kit and not kit['used'] else None
+    for mob in template:
+        stats=mob['definition']['stats']
+        if kit=='traps':stats['speed']*=.85
+        if kit=='wards':stats['magic_attack']*=.8
     classes,skills=db._fighter_catalog_locked()
     token=secrets.token_urlsafe(12)
-    combat=create_encounter([dict(actor_id=actor,fighter_id=actor,personal=True,slave_owner=actor)],
-                             [source],classes,skills,template,actor)
+    combat=create_encounter(members,sources,classes,skills,template,actor)
     combat.update(city_invasion=town['id'],unified_version=3,rp_mode=False,
-                  qte_modes={str(actor):db._qte_enabled_locked(actor)})
+                  qte_modes={str(user):db._qte_enabled_locked(user) for user in users})
     for enemy, definition in zip(combat['enemies'].values(),template):
         enemy.update(guild_monster=definition['guild_monster'],guild_sprite=art(definition['guild_monster']))
-    combat['players'][str(actor)]['character_slot']=db._character_active_locked(actor)
+    for user in users:
+        p=combat['players'][str(user)];p['character_slot']=db._character_active_locked(user)
+        if kit=='barricades':
+            f=p['fighter'];extra=max(1,round(f['stats']['max_hp']*.15));f['stats']['max_hp']+=extra;f['hp']+=extra
+    if kit:db.connection.execute('UPDATE city_defense_kits SET used=1 WHERE town=?',(town['id'],))
     from arena_unified_queue import initialize
     set_intents(combat,skills)
     initialize(combat,{**BOSS_SKILLS,**skills})
@@ -118,7 +141,7 @@ def defend(db, town, actor, now):
         VALUES(?,?,?,'active',1,?,?,?,'encounter',1,?)''',
         (token,chat,actor,json.dumps(combat,ensure_ascii=False),now,now+RAID_ROUND_SECONDS,
          json.dumps(dict(city_invasion=True,roster=[dict(id=t['guild_monster'],name=t['definition']['name']) for t in template]),ensure_ascii=False)))
-    db.connection.execute('INSERT INTO arena_raid_players VALUES(?,?,?,1,?)',(token,actor,actor,actor))
+    for user in users:db.connection.execute('INSERT INTO arena_raid_players VALUES(?,?,?,1,?)',(token,user,user,user))
     db.connection.execute('UPDATE city_invasions SET battle=? WHERE town=?',(token,town['id']))
     return token
 
@@ -129,6 +152,8 @@ def finish(db, raid, battle):
     now=kingdom_now()
     state(db,db._kingdom_row_locked(ident),now)
     if battle['won']:
+        from arena_city_services import feast
+        feast(db,ident,now)
         db.connection.execute("UPDATE city_invasions SET battle=NULL,state='quiet',deadline=0,loss_json='{}',next_check=? WHERE town=? AND battle=?",
                               (now+WEEK,ident,raid['token']))
         battle['result']='Поселение свободно. Гильдия снова работает.'

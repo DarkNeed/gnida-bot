@@ -4,6 +4,7 @@ from aiohttp import web
 from aiogram.exceptions import TelegramAPIError
 from arena_kingdom_rules import coordinates, SITES
 from arena_city_casino import access as casino_access
+from arena_city_services import access as service_access
 
 
 def register_kingdom(app, db, bot, actor_key, require_member, read_member):
@@ -65,6 +66,23 @@ def register_kingdom(app, db, bot, actor_key, require_member, read_member):
         await authorize(chat,actor,body is not None)
         return web.json_response(await casino_access(db,chat,actor,request.match_info['town'],body))
 
+    async def services(request):
+        actor=request[actor_key];body=await request.json() if request.method=='POST' else None
+        if request.method=='POST' and not isinstance(body,dict):raise ValueError('Некорректный запрос.')
+        chat=body.get('chat') if body is not None else int(request.query.get('chat','0'))
+        await authorize(chat,actor,body is not None)
+        town=request.match_info['town']
+        if body and body.get('action')=='defend':
+            async with db._lock:
+                row=db.connection.execute('''SELECT p.members FROM city_defense_parties p JOIN kingdom_towns t ON t.id=p.town
+                       WHERE p.town=? AND t.chat=? AND p.leader=?''',(town,chat,actor)).fetchone()
+            import json
+            members=json.loads(row[0]) if row else []
+            for member in members:
+                if member!=actor:await authorize(chat,member,True)
+            body['verified_members']=members
+        return web.json_response(await service_access(db,chat,actor,town,request.match_info['kind'],body))
+
     app.router.add_get('/api/kingdom/chats',chats)
     app.router.add_get('/api/kingdom/interior/{town}',interior)
     app.router.add_get('/api/kingdom/world',world)
@@ -72,3 +90,5 @@ def register_kingdom(app, db, bot, actor_key, require_member, read_member):
     app.router.add_post('/api/kingdom/activity',activity)
     app.router.add_get('/api/kingdom/casino/{town}',casino)
     app.router.add_post('/api/kingdom/casino/{town}',casino)
+    app.router.add_get('/api/kingdom/services/{town}/{kind}',services)
+    app.router.add_post('/api/kingdom/services/{town}/{kind}',services)

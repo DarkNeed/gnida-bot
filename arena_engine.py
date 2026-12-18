@@ -1704,6 +1704,11 @@ def resolve_skill(
             if rng.random() >= effect.get("chance", 1):
                 continue
             recipient = target if effect.get("target") == "enemy" else actor
+            if recipient.get('city_meal_ward'):
+                from arena_city_services import allow_effect
+                if not allow_effect(actor,recipient,effect):
+                    effects_text.append('Ужин защитил от ослабления')
+                    continue
             if recipient is target and target.get('aventurine') and effect['kind']=='stun':
                 from arena_aventurine import resist
                 if resist(target,effect):
