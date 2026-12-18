@@ -148,7 +148,7 @@ class EnterpriseMixin(EnterpriseProtectionMixin, NpcWorkersMixin, SlaveFinanceMi
             (site['id'],day,gross,net,tax))
         return net,tax
 
-    def _enterprise_settle_site_locked(self, site, timestamp):
+    def _enterprise_settle_site_locked(self, site, timestamp, *, npc_bonus_at=None, outage_at=None):
         from database import BUSINESS_HOUR_SECONDS, BUSINESS_ACTIVE_SECONDS, BUSINESS_STATS_TZ
         chat,owner=site['chat_id'],site['owner_id']
         hours=max(0,(timestamp-site['last_accrued'])//BUSINESS_HOUR_SECONDS)
@@ -157,6 +157,10 @@ class EnterpriseMixin(EnterpriseProtectionMixin, NpcWorkersMixin, SlaveFinanceMi
             result['hours']=0
             return result
         workers=self._enterprise_workers_locked(site); cfg=config(site)
+        npc_bonus_at=npc_bonus_at or self._npc_leader_bonus_locked
+        if outage_at is None:
+            def outage_at(begin,end):
+                return self._protection_outage_locked(chat,owner,begin,end)
         from slave_identity import identity_at,work_percent,manager_bonus
         identity_context={w['worker_id']:self._slave_identity_context_locked(w['worker_id']) for w in workers}
         remainder=site['income_remainder']*100+site['income_subcent']; daily={}; wage_hours={w['worker_id']:0 for w in workers}
@@ -170,13 +174,13 @@ class EnterpriseMixin(EnterpriseProtectionMixin, NpcWorkersMixin, SlaveFinanceMi
                 producers=producers[:CAPACITIES[site['level']]-len(leaders)]
             present=[w for w in (*leaders,*producers) if not self._enterprise_away_locked(chat,owner,w['worker_id'],begin,end)]
             live_leaders=[w for w in leaders if w in present]
-            bonus=sum(20//(2**i) for i in range(min(5,len(live_leaders)))) if legacy else (20 if live_leaders else self._npc_leader_bonus_locked(site,end))
+            bonus=sum(20//(2**i) for i in range(min(5,len(live_leaders)))) if legacy else (20 if live_leaders else npc_bonus_at(site,end))
             bonus+=sum(manager_bonus(identity_at(identity_context[w['worker_id']],begin)) for w in live_leaders[:1])
             active=[w for w in present if w['role']==cfg['producer_role'] and w['last_seen'] is not None and end<=w['last_seen']+BUSINESS_ACTIVE_SECONDS]
             inactive=sum(w['role']==cfg['producer_role'] for w in present)-len(active)
             production=sum(cfg['owner_per_producer']*work_percent(identity_at(identity_context[w['worker_id']],begin),site['business_type']) for w in active)
             gross,remainder=divmod(production*(100+bonus)+inactive*cfg['inactive_owner_per_producer']*10000+remainder,10000)
-            if self._protection_outage_locked(chat,owner,begin,end):gross=0
+            if outage_at(begin,end):gross=0
             day=datetime.fromtimestamp(end-1,BUSINESS_STATS_TZ).date().isoformat()
             daily[day]=daily.get(day,0)+gross
             for w in present:

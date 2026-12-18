@@ -19,7 +19,7 @@ async def chat_user_if_available(bot, chat, user_id):
 
 
 async def resolve_slave_username(database, bot, chat, token, lookup, *, recipient=False):
-    from arena_web import require_member
+    from telegram_common import require_member
 
     async def verified_member(user_id):
         try:

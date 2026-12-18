@@ -14,7 +14,7 @@
   const productImg = id => spriteProducts.has(id) ? `<img class="sprite product-sprite" src="/static/assets/pharmacy/products/${id}-${['cocaine','amphetamine'].includes(id)?'v1':'v2'}.webp" alt="" draggable="false">` : '<span class="product-placeholder" aria-hidden="true">✚</span>';
   const newNonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
   let data, tab = location.pathname==='/pharmacy-preview' && query.get('tab')==='stock' ? 'stock' : 'table', machine, parts = [], picked, busy = false, lastReceipt, sim, raf, offset = 0, purchase, holder;
-  let selectedProduct = null, revealFresh = false;
+  let selectedProduct = null, revealFresh = false, repeatProduct = null;
 
   function tell(text='', error=false) {
     notice.textContent = text; notice.hidden = !text; notice.classList.toggle('error', error);
@@ -63,8 +63,8 @@
     if (r) {
       if (r.bought) tell(`${data.components[r.bought]?.name || data.machines[r.bought]?.name} · −${franc(r.cost)}`);
       else if (r.sold) tell(`${r.quantity>1?'Продано аптеке: '+r.quantity+' шт.':'Доза продана аптеке'} · +${franc(r.cost)}`);
-      else if (r.cancelled) { parts=[]; tell('Партия отправилась в мусор.'); }
-      else { parts=[]; lastReceipt=r; revealFresh=true; }
+      else if (r.cancelled) { parts=[]; repeatProduct=null; tell('Партия отправилась в мусор.'); }
+      else { parts=[]; repeatProduct=null; lastReceipt=r; revealFresh=true; }
     }
     const showBatch = revealFresh;
     render();
@@ -201,7 +201,7 @@
   }
   function add(id) {
     if(!data.machines[machine]?.owned||parts.length>=3||!(available(id)>0))return;
-    parts.push(id);picked=null;tell(data.components[id].reaction);render();panel.querySelector('[data-op=feed]')?.focus({preventScroll:true});
+    parts.push(id);repeatProduct=null;picked=null;tell(data.components[id].reaction);render();panel.querySelector('[data-op=feed]')?.focus({preventScroll:true});
   }
   function release(from) { if(!from||holder===from){holder=null;if(sim)sim.held=false;} }
   function hold(from) { if(!busy&&sim&&!sim.model.done&&!holder){holder=from;sim.held=true;} }
@@ -229,17 +229,18 @@
       const id=selectedProduct;selectedProduct=null;render();
       (panel.querySelector(`[data-op=product][data-key="${id}"]`)||panel.querySelector('[data-op=tab][data-key=stock]'))?.focus();return;
     }
-    if(op==='machine'){if(machine!==key){machine=key;parts=[];picked=null;tell();render();}return;}
+    if(op==='machine'){if(machine!==key){machine=key;parts=[];repeatProduct=null;picked=null;tell();render();}return;}
     if(op==='pick'){picked=picked===key?null:key;render();panel.querySelector(`[data-op=pick][data-key="${key}"]`)?.focus();return;}
     if(op==='feed'){if(picked)add(picked);else tell('Сначала выбери компонент на столе.');return;}
-    if(op==='undo'){parts.pop();picked=null;render();return;}
-    if(op==='start')void action({op,machine,parts});
+    if(op==='undo'){parts.pop();repeatProduct=null;picked=null;render();return;}
+    if(op==='start')void action({op,machine,parts,repeat_product:repeatProduct});
     if(op==='cancel'&&confirm('Выбросить партию без возврата сырья?'))void action({op,id:data.stage.id});
     if(op==='retry')submit();
     if(op==='repeat'){
       const d=data.discoveries[Number(key)];if(!d)return;
       const counts={};if(d.parts.some(id=>(counts[id]=(counts[id]||0)+1)>data.stock[id])){tell('Не хватает сырья для этого сочетания.',true);return;}
-      machine=d.machine;parts=d.parts.slice();picked=null;tab='table';render();
+      machine=d.machine;parts=d.parts.slice();repeatProduct=d.product;picked=null;tab='table';
+      tell('Повтор из журнала: '+data.products[d.product].name);render();
     }
     if(op==='copy'){
       const command='/принять #'+key;

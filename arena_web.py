@@ -14,7 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import parse_qsl
 from aiohttp import web
-from aiogram.exceptions import TelegramAPIError
+from telegram_common import require_member
 from arena_assets import arena_winter_flags, render_arena_index
 from arena_qte import add_qte_lab_routes
 from arena_engine import (
@@ -77,19 +77,6 @@ def validate_init_data(raw: str, token: str, now: int | None = None) -> dict:
     if not isinstance(user, dict) or type(user.get("id")) is not int or user["id"] <= 0:
         raise ValueError("Нет пользователя Telegram.")
     return user
-
-
-async def require_member(bot, chat: int, user: int):
-    try:
-        member = await bot.get_chat_member(chat, user)
-    except TelegramAPIError as error:
-        raise ValueError("Не удалось проверить участие в чате.") from error
-    status = member.status.value if hasattr(member.status, "value") else member.status
-    if status in {"left", "kicked"} or (
-        status == "restricted" and not member.is_member
-    ):
-        raise ValueError("Арена доступна только участникам этого чата.")
-    return member
 
 
 def int_field(data: dict, key: str, default=0) -> int:

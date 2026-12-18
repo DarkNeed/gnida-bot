@@ -10,8 +10,8 @@ from aiogram.exceptions import TelegramAPIError,TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton,InlineKeyboardMarkup
 from arena_links import arena_link
 from arena_guild_rules import CONTRACTS,RANKS,contract_by_code
-from arena_web import require_member
-from handlers.routes import text_or_caption_regexp
+from telegram_common import require_member
+from telegram_common import text_or_caption_regexp
 
 GUILD_RE=re.compile(r'^\s*/(?:гильдия|охота|guild|заказы)(?:@\w+)?\s*$',re.I)
 HUNT_RE=re.compile(r'^\s*/охота(?:@\w+)?\s+(?P<code>\S+)\s*$',re.I)

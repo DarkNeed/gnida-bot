@@ -291,8 +291,19 @@ class PharmacyMixin(PharmacyStockMixin):
                         raise ValueError('Сначала купи эту машинку в магазине.')
                     if not isinstance(parts, list) or not 2 <= len(parts) <= 3 or any(not isinstance(p, str) or p not in MATERIALS for p in parts):
                         raise ValueError('Загрузи 2–3 компонента в приёмник.')
+                    recipe = product_for(machine, parts)
+                    repeat_product = body.get('repeat_product')
+                    if repeat_product is not None:
+                        known = self.connection.execute(
+                            'SELECT product FROM pharmacy_discoveries WHERE chat=? AND actor=? AND machine=? AND parts=?',
+                            (chat, actor, machine, json.dumps(parts, separators=(',', ':'))),
+                        ).fetchone()
+                        if not isinstance(repeat_product, str) or not known or known['product'] != repeat_product or repeat_product not in PRODUCTS:
+                            raise ValueError('Запись в журнале изменилась. Открой журнал заново.')
+                        recipe = repeat_product
                     if active:
-                        if (active['mode'], active['parts']) != (machine, parts):
+                        if ((active['mode'], active['parts']) != (machine, parts)
+                                or repeat_product is not None and row['recipe'] != recipe):
                             raise ValueError('Сначала заверши или брось текущую партию.')
                     else:
                         needed = Counter(parts)
@@ -305,7 +316,7 @@ class PharmacyMixin(PharmacyStockMixin):
                         self.connection.execute('UPDATE pharmacy_players SET materials=? WHERE chat=? AND actor=?', (json.dumps(stock), chat, actor))
                         self.connection.execute('''INSERT INTO pharmacy_batches VALUES(?,?,?,?,?,?,NULL) ON CONFLICT(chat,actor)
                             DO UPDATE SET ident=excluded.ident,recipe=excluded.recipe,challenge=excluded.challenge,started=excluded.started,result=NULL''',
-                            (chat, actor, secrets.token_hex(10), product_for(machine, parts), json.dumps(challenge), now))
+                            (chat, actor, secrets.token_hex(10), recipe, json.dumps(challenge), now))
                 elif op in ('finish', 'cancel'):
                     ident = body.get('id')
                     if not isinstance(ident, str) or not re.fullmatch('[0-9a-f]{20}', ident) or not row or row['ident'] != ident:

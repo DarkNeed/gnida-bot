@@ -14,7 +14,7 @@ from aiogram.types import (
 )
 from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from arena_links import arena_link
-from arena_web import require_member
+from telegram_common import require_member
 from bot_config import BOT_OWNER_ID
 from handlers.raids import RaidPublisher, create_raid_router
 from handlers.transfers import handle_transfers

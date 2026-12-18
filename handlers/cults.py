@@ -8,9 +8,9 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from arena_links import arena_link
-from arena_web import require_member
+from telegram_common import require_member
 from cults import DIRECTIONS, SIDES
-from handlers.routes import text_or_caption_regexp
+from telegram_common import text_or_caption_regexp
 
 
 CULT_RE = re.compile(r'^\s*[/!]?(?:культы?|cults?)(?:@(?P<bot>\w+))?(?:\s+(?P<op>позвать|набор))?[.!]?\s*$', re.I)

@@ -423,6 +423,41 @@ class NpcTests(unittest.IsolatedAsyncioTestCase):
             for key in ('health','loyalty','fatigue','unpaid','remainder','cost_remainder'):self.assertEqual(a[key],b[key],key)
         finally:await clone.close()
 
+    async def test_manager_recovery_changes_income_at_same_hour_online_and_offline(self):
+        from enterprises import config
+
+        market=(await self.db.holdings_view(-100,10))['npc']['market']
+        manager=next(w['id'] for w in market if w['profession']=='brothelkeeper')
+        await self.act('npc_buy',id=manager)
+        await self.db.enterprise_create(-100,10,'brothel')
+        site=(await self.db.holdings_view(-100,10))['sites'][0]
+        await self.act('npc_assign',id=manager,revision=self.row(manager)['revision'],site=site['id'],role='leader')
+        self.assertEqual(await self.db.enterprise_assign(-100,10,100,config(site)['producer_role'],site['id']),'updated')
+        with self.db.connection:
+            row=self.row(manager)
+            row['data']['health']=29
+            self.db._npc_save_locked(row)
+            self.db.connection.execute('UPDATE users SET last_seen=? WHERE chat_id=-100 AND user_id=100',(self.stamp,))
+
+        clone=Database(':memory:')
+        await clone.connect()
+        try:
+            self.db.connection.backup(clone.connection)
+            start=self.stamp
+            self.assertEqual(self.db._npc_leader_bonus_locked(site,start+HOUR),0)
+            gross=0
+            for hour in range(1,25):
+                with self.db.connection:
+                    gross+=self.db._npc_tick_locked(-100,10,start+hour*HOUR)['gross_income']
+            with clone.connection:
+                catchup=clone._npc_tick_locked(-100,10,start+24*HOUR)
+            self.assertEqual(self.db._npc_leader_bonus_locked(site,start+24*HOUR),30)
+            self.assertGreater(gross,0)
+            self.assertEqual(catchup['gross_income'],gross)
+            self.assertEqual(await self.db.franc_balance(-100,10),await clone.franc_balance(-100,10))
+        finally:
+            await clone.close()
+
     async def test_expiry_warning_requires_delivery_and_cannot_be_reset_by_refresh(self):
         await self.buy()
         self.db.connection.execute('UPDATE franc_balances SET balance=0 WHERE chat_id=-100 AND user_id=10')

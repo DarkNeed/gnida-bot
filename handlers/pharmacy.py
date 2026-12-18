@@ -8,7 +8,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from arena_links import arena_link
-from handlers.routes import text_or_caption_regexp
+from telegram_common import text_or_caption_regexp
 from pharmacy import PRODUCTS, recipe_key, take_choice
 
 

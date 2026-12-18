@@ -7,11 +7,11 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from arena_links import arena_link
-from arena_web import require_member
+from telegram_common import require_member
 from custom_commands import CUSTOM_COMMAND_OWNER_ID
 from family_tree import EMPTY_ORIGIN, FamilyError
 from family_web import family_access, family_target, MAX_ID
-from handlers.routes import message_content, text_or_caption_regexp
+from telegram_common import message_content, text_or_caption_regexp
 
 FAMILY_RE = re.compile(r"^\s*[/!]древо(?:@\w+)?(?=\s|$)", re.I)
 OFFER_RE = re.compile(r"family:([0-9a-f]{24}):(accept|decline|cancel)")

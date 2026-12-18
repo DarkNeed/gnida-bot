@@ -9,7 +9,8 @@ from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from handlers.routes import PRIVATE_GAMES_SCOPE, display_name, message_content, text_or_caption_regexp
+from handlers.routes import PRIVATE_GAMES_SCOPE
+from telegram_common import display_name, message_content, text_or_caption_regexp
 from quick_duel import (ACTIONS, DISRUPT_CHANCE, DuelError, HIT_CHANCES, INLINE_INVITE_PREFIX,
                         MAX_ROUNDS, TURN_SECONDS, inline_invite_data)
 

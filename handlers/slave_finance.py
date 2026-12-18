@@ -7,7 +7,7 @@ from datetime import datetime
 from aiogram import F, Router
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.exceptions import TelegramAPIError
-from arena_web import require_member
+from telegram_common import require_member
 
 WAGER_COMMAND=re.compile(r'^\s*[!/]?депнуть(?:@\w+)?\s+@',re.I)
 WAGER_FULL=re.compile(r'^\s*[!/]?депнуть(?:@\w+)?\s+(?P<tag>@[A-Za-z0-9_]{1,32})\s*$',re.I)

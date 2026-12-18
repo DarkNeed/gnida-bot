@@ -2,7 +2,7 @@
 
 import html
 
-from arena_web import require_member
+from telegram_common import require_member
 from handlers.slave_targets import resolve_slave_username
 from transfer_batch import parse_transfer_message
 

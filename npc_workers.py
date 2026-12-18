@@ -110,9 +110,15 @@ class NpcWorkersMixin(WorkforceMixin):
             "SELECT * FROM fictional_workers WHERE chat=? AND owner=? AND site=? AND status='work'",
             (site['chat_id'],site['owner_id'],site['id']))
         for row in rows:
-            d=self._npc_decode(row)['data']
-            if d.get('role')=='leader' and d['health']>=30 and d.get('work_since',row['created'])<end:
-                return management_bonus(d,site['business_type'])
+            if bonus:=self._npc_management_rate(self._npc_decode(row),site,end):
+                return bonus
+        return 0
+
+    @staticmethod
+    def _npc_management_rate(row,site,end):
+        d=row['data']
+        if row['status']=='work' and d.get('role')=='leader' and d['health']>=30 and d.get('work_since',row['created'])<end:
+            return management_bonus(d,site['business_type'])
         return 0
 
     def _npc_pause_locked(self, chat, enabled):
@@ -153,18 +159,43 @@ class NpcWorkersMixin(WorkforceMixin):
         if not self._feature_enabled_locked(chat,'slavery'):
             self.connection.execute('UPDATE fictional_workers SET tick=? WHERE chat=? AND owner=?',(stamp,chat,owner));return result
         self._npc_trips_finish_locked(chat,owner,stamp)
-        sites={s['id']:s for s in self.connection.execute('SELECT * FROM businesses WHERE chat_id=? AND owner_id=?',(chat,owner))}
-        from enterprises import config
-        leaders={s['id']:[w for w in self._enterprise_workers_locked(s) if w['role']==config(s)['leader_role']] for s in sites.values()}
         # Settle income and wallet upkeep chronologically. Refreshing the page
         # must not fund more hours than leaving the same period offline.
         rows=self._npc_rows_locked(chat,owner)
-        result['hours']=max((max(0,(stamp-r['tick'])//HOUR) for r in rows),default=0)
         end=min((r['tick']+HOUR for r in rows),default=stamp+1)
+        if end>stamp:return result
+        sites={s['id']:s for s in self.connection.execute('SELECT * FROM businesses WHERE chat_id=? AND owner_id=?',(chat,owner))}
+        from enterprises import config
+        leaders={s['id']:[w for w in self._enterprise_workers_locked(s) if w['role']==config(s)['leader_role']] for s in sites.values()}
+        initial_ticks={r['id']:r['tick'] for r in rows}
+        npc_leaders={}
+        for r in rows:
+            if r['data'].get('role')=='leader' and r['site'] in sites:
+                npc_leaders.setdefault(r['site'],[]).append(r)
+
+        def npc_bonus(site,end):
+            for leader in npc_leaders.get(site['id'],()):
+                if value:=self._npc_management_rate(leader,site,end):
+                    return value
+            return 0
+
+        result['hours']=max((max(0,(stamp-r['tick'])//HOUR) for r in rows),default=0)
         while end<=stamp:
             credits={}
+            outages={}
+
+            def outage(begin,finish):
+                key=(begin,finish)
+                if key not in outages:
+                    outages[key]=self._protection_outage_locked(chat,owner,begin,finish)
+                return outages[key]
+
+            # Both kinds of producers see the same start-of-step management
+            # status, before upkeep changes a leader's health.
+            current_bonus={site_id:npc_bonus(s,end) for site_id,s in sites.items()}
             for site_id,s in list(sites.items()):
-                earned=self._enterprise_settle_site_locked(s,end)
+                if end-s['last_accrued']<HOUR:continue
+                earned=self._enterprise_settle_site_locked(s,end,npc_bonus_at=npc_bonus,outage_at=outage)
                 for key in ('owner_income','gross_income','tax'):result[key]+=earned[key]
                 sites[site_id]=self.connection.execute('SELECT * FROM businesses WHERE id=?',(site_id,)).fetchone()
             for r in rows:
@@ -193,7 +224,7 @@ class NpcWorkersMixin(WorkforceMixin):
                     d['history']=(d['history']+[dict(at=end,text='Обучение завершено')])[-30:]
                     d['training']=None;r['status']='rest'
                 s=sites.get(r['site'])
-                on_break=self._protection_outage_locked(chat,owner,end-HOUR,end)
+                on_break=outage(end-HOUR,end)
                 working=r['status']=='work' and s is not None and fed and d['health']>=30 and end>=d.get('work_since',r['created'])+HOUR and not on_break
                 if working:
                     rate=config(s)['owner_per_producer']
@@ -201,7 +232,7 @@ class NpcWorkersMixin(WorkforceMixin):
                         rate=0
                     else:
                         human_leader=any(not self._enterprise_away_locked(chat,owner,w['worker_id'],end-HOUR,end) for w in leaders[s['id']])
-                        bonus=20 if human_leader else self._npc_leader_bonus_locked(s,end)
+                        bonus=20 if human_leader else current_bonus[s['id']]
                         rate*=1+bonus/100
                     # 1/10,000 franc precision, credited as whole francs per site/day.
                     d['remainder']+=round(rate*efficiency(d,s['business_type'])*10000)
@@ -220,7 +251,7 @@ class NpcWorkersMixin(WorkforceMixin):
                     result['owner_income']+=net;result['gross_income']+=gross;result['tax']+=tax
             end=min((r['tick']+HOUR for r in rows),default=stamp+1)
         for r in rows:
-            if r['tick']!=self.connection.execute('SELECT tick FROM fictional_workers WHERE id=?',(r['id'],)).fetchone()[0]:self._npc_save_locked(r)
+            if r['tick']!=initial_ticks[r['id']]:self._npc_save_locked(r)
         return result
 
     def _npc_trips_finish_locked(self, chat, owner, stamp):

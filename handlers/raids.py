@@ -13,12 +13,12 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 
 from arena_links import arena_link
-from arena_web import require_member
+from telegram_common import require_member
 from arena_raid_engine import BOSSES
 from arena_engine import BUILTIN_SKILLS
 from arena_winter_combat import BOSS as MANDARIN_BOSS
 from arena_winter_store import RAID_ID as WINTER_RAID_ID
-from handlers.routes import text_or_caption_regexp
+from telegram_common import text_or_caption_regexp
 
 RAID_RE = re.compile(
     r"^\s*/(?:рейд|raid)(?:@\w+)?(?:\s+(?P<boss>лей\s*хенг|lei[ _]?heng|фуфелшмерц|фуфел|doofenshmirtz|doof|китобой|whaler|кит|kit|маэль|капеллан|каппеллан|chaplain|назарик|nazarick|аинз|айнз|ainz|мимик|mimic))?\s*$",

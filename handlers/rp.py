@@ -3,8 +3,8 @@ import re
 from aiogram import Router
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from arena_links import arena_link
-from arena_web import require_member
-from handlers.routes import text_or_caption_regexp
+from telegram_common import require_member
+from telegram_common import text_or_caption_regexp
 
 RP_RE = re.compile(r'^\s*/(?:рп|rp)(?:@\w+)?\s*$', re.I)
 

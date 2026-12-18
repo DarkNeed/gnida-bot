@@ -229,6 +229,29 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(story,{verse for _,_,verse,_ in SONGS})
             self.assertIsNone(self.db._pharmacy_boost_locked(10))
 
+    async def test_journal_repeats_old_recipe_without_changing_manual_crafting(self):
+        parts=['syrup','label','paste']
+        payload=dict(op='start',machine='press',parts=parts,repeat_product='zigacin')
+        before=(await self.db.pharmacy_view(self.chat,10))['stock']
+        with self.assertRaisesRegex(ValueError,'журнале'):
+            await self.db.pharmacy_action(self.chat,10,payload)
+        self.assertEqual((await self.db.pharmacy_view(self.chat,10))['stock'],before)
+        with self.db.connection:
+            self.db.connection.execute('INSERT INTO pharmacy_discoveries VALUES(?,?,?,?,?,?,?)',
+                (self.chat,10,'press',json.dumps(parts,separators=(',',':')),'zigacin',75,time.time()))
+        stage=(await self.db.pharmacy_action(self.chat,10,payload))['stage']
+        retry=(await self.db.pharmacy_action(self.chat,10,payload))['stage']
+        self.assertEqual(retry['id'],stage['id'])
+        self.assertEqual((await self.start('press',parts))['stage']['id'],stage['id'])
+        proof,_=self.simulate(stage)
+        with patch('pharmacy.time.time',return_value=stage['started']+21):
+            result=await self.db.pharmacy_action(self.chat,10,dict(op='finish',id=stage['id'],proof=proof))
+            self.assertEqual(result['result']['product'],'zigacin')
+            next_stage=(await self.start('press',parts))['stage']
+        self.assertNotEqual(next_stage['id'],stage['id'])
+        self.assertEqual(self.db.connection.execute('SELECT recipe FROM pharmacy_batches WHERE chat=? AND actor=?',(self.chat,10)).fetchone()[0],
+                         'amphetamine')
+
     def test_amphetamine_catalog_has_66_distinct_multiline_verses(self):
         from pharmacy import _scene
         from pharmacy_amphetamine import SONGS

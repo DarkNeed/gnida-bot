@@ -18,6 +18,7 @@ from uuid import uuid4
 
 import aiohttp
 from aiogram import BaseMiddleware, Bot, F, Router
+from telegram_common import display_name, message_content, text_or_caption_regexp
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.exceptions import (
@@ -508,11 +509,6 @@ def random_message_schedule_times(service_day: str, count: int | None = None) ->
     return sorted(int((start + timedelta(minutes=minute)).timestamp()) for minute in minutes)
 
 
-def message_content(message: Message) -> str:
-    """Return user-entered content for both plain and media messages."""
-    return message.text or message.caption or ""
-
-
 def chat_relay_payload(
     content: str, entities: list[MessageEntity] | None, pattern: re.Pattern[str] = CHAT_RE,
 ) -> tuple[str, list[MessageEntity]]:
@@ -592,17 +588,6 @@ async def send_chat_relay(bot: Bot, chat_id: int, calls, *, retry=False) -> None
 def relay_member_active(member):
     status=member.status
     return status not in ('left','kicked') and (status!='restricted' or member.is_member)
-
-
-def text_or_caption_regexp(pattern: re.Pattern[str], *, mode: str | None = None):
-    """Build an aiogram filter that applies the same regexp to text and captions."""
-    if mode is None:
-        return F.text.regexp(pattern) | F.caption.regexp(pattern)
-    return F.text.regexp(pattern, mode=mode) | F.caption.regexp(pattern, mode=mode)
-
-
-def display_name(user: User) -> str:
-    return user.full_name or user.username or str(user.id)
 
 
 def mention(user_id: int, name: str) -> str:
