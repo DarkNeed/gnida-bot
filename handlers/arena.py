@@ -224,6 +224,7 @@ def create_arena_router(db, bot, username, enabled, publisher, *, username_looku
         if not message.from_user:
             return
         from handlers.leaderboards import arena_top_view
+        from arena_echo_rank import board
         chat = message.chat.id
         if message.chat.type == "private":
             selected = await db.selected_menu_chat(message.from_user.id)
@@ -234,7 +235,8 @@ def create_arena_router(db, bot, username, enabled, publisher, *, username_looku
         try:
             await require_member(bot, chat, message.from_user.id)
             await db.arena_require_enabled(chat)
-            body, keyboard = arena_top_view(await db.arena_leaderboard(message.from_user.id), chat)
+            body, keyboard = arena_top_view(await board(db,message.from_user.id), chat)
+            if enabled:keyboard.inline_keyboard.append([InlineKeyboardButton(text='⚔️ Открыть рейтинг',url=arena_link(username,f'rank_{chat}'))])
             await message.answer(body, reply_markup=keyboard, parse_mode="HTML")
         except ValueError as error:
             await message.answer(str(error))
@@ -242,6 +244,7 @@ def create_arena_router(db, bot, username, enabled, publisher, *, username_looku
     @router.callback_query(F.data.startswith("alt:"))
     async def arena_top_callback(callback: CallbackQuery):
         from handlers.leaderboards import arena_top_view
+        from arena_echo_rank import board
         try:
             _, raw_chat, season, number = callback.data.split(":")
             chat = int(raw_chat)
@@ -249,9 +252,10 @@ def create_arena_router(db, bot, username, enabled, publisher, *, username_looku
                 raise ValueError("Эта кнопка относится к другому чату.")
             await require_member(bot, chat, callback.from_user.id)
             await db.arena_require_enabled(chat)
-            data = await db.arena_leaderboard(callback.from_user.id, season=season,
+            data = await board(db,callback.from_user.id, season=season,
                 page=0 if number == "me" else int(number), mine=number == "me")
             body, keyboard = arena_top_view(data, chat)
+            if enabled:keyboard.inline_keyboard.append([InlineKeyboardButton(text='⚔️ Открыть рейтинг',url=arena_link(username,f'rank_{chat}'))])
             try:
                 await callback.message.edit_text(body, reply_markup=keyboard, parse_mode="HTML")
             except TelegramAPIError as error:
@@ -269,6 +273,11 @@ def create_arena_router(db, bot, username, enabled, publisher, *, username_looku
             await message.answer("Арена пока отключена: нужно настроить WEBAPP_URL.")
             return
         match = OFFER_RE.match(message_content(message))
+        if match['ranked']:
+            await message.answer('Запишись в рейтинг и выбери, чью сборку вызвать под управлением ИИ.',
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='⚔️ Открыть рейтинг',
+                    url=arena_link(username,f'rank_{message.chat.id}'))]]))
+            return
         target = await resolve_target(message, db, match["payload"])
         if not target:
             return
@@ -279,8 +288,6 @@ def create_arena_router(db, bot, username, enabled, publisher, *, username_looku
         target_id, _, rest = target
         try:
             stake = 0
-            if match["ranked"] and rest:
-                raise ValueError("Рейтинговый бой без ставок: /рейт @участник или ответом /рейт.")
             if rest:
                 amount = re.fullmatch(r"(\d+)\s*(?:франк(?:ов|а)?|₣)?", rest, re.I)
                 if not amount:
@@ -288,7 +295,7 @@ def create_arena_router(db, bot, username, enabled, publisher, *, username_looku
                         "Личный бой: /бой @участник 50 франков или ответом /бой."
                     )
                 stake = int(amount[1])
-            await offer(message, message.from_user.id, target_id, mode, stake, ranked=bool(match["ranked"]))
+            await offer(message, message.from_user.id, target_id, mode, stake)
         except ValueError as error:
             await message.answer(str(error))
 

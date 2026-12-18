@@ -149,7 +149,7 @@ async def battle_view(db, row: dict, actor: int) -> dict:
                     else "Элитное отражение" if state.get('mirror_elite')
                     else "Зеркало" if state.get("mirror_token") else "Пустошь"
                 )
-                side["name"] = f"{prefix} · {class_title(side, cls.name)}"
+                side["name"] = f"{state['rank_echo']['name']} · ИИ" if state.get('rank_echo') else f"{prefix} · {class_title(side, cls.name)}"
                 names["b_fighter"] = side["name"]
             side["archclass"] = archclass_view(side)
             side['mastery'] = mastery_view(side)
@@ -238,7 +238,7 @@ async def battle_view(db, row: dict, actor: int) -> dict:
                 * mirror_damage
                 - 1
             )
-            side["can_use_potion"] = side["controller_id"] == actor and bool(
+            side["can_use_potion"] = not state.get('rank_echo') and side["controller_id"] == actor and bool(
                 await db.arena_potion_count(row["chat_id"], actor)
             )
             order = side.get("mechanics", {}).get("enemy_prescript")
@@ -802,9 +802,10 @@ def create_arena_app(
         return web.Response(body=data, content_type=mime, headers=headers)
 
     async def get_leaderboard(request):
+        from arena_echo_rank import board
         chat = int(request.match_info["chat"])
         await read_member(chat, request[ACTOR])
-        return web.json_response(await db.arena_leaderboard(request[ACTOR],
+        return web.json_response(await board(db,request[ACTOR],
             season=request.query.get("season"), page=int(request.query.get("page", "0")),
             mine=request.query.get("mine") == "1"))
 
@@ -974,6 +975,14 @@ def create_arena_app(
             raise ValueError("Некорректный запрос.")
         action = body.get("action")
         expected_slot=int_field(body,'character_slot',1)
+        if action in ('rank_join','rank_refresh','rank_exit','rank_fight'):
+            from arena_echo_rank import registration,start
+            if member.user.is_bot:raise ValueError('Боты не участвуют в рейтинге.')
+            if action=='rank_fight':
+                row=await start(db,chat,actor,int_field(body,'target'),expected_slot)
+                return web.json_response(dict(token=row['token'],battle=await battle_view(db,row,actor)))
+            notice=await registration(db,chat,actor,action[5:],expected_slot)
+            return web.json_response(dict(notice=notice,menu=await app_menu(chat,actor)))
         if action=='cosmetic':
             notice=await db.arena_cosmetic_equip(actor,body.get('slot'),body.get('cosmetic_id'))
             if body.get('compact') is True:

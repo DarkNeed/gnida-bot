@@ -89,6 +89,21 @@ async def enterprise_site_view(db, chat, site_id, period="week"):
 
 
 def arena_top_view(data, chat):
+    if data.get('echo'):
+        body=[f'<b>⚔️ Рейтинг арены · {data["season"]}</b>', 'Бои против ИИ-сборок зарегистрированных игроков.', '']
+        body.extend(f'{r["place"]}. {link(r["actor_id"],r["name"])} — <b>{r["rating"]}</b>' for r in data['entries'])
+        if not data['entries']:body.append('Участников пока нет.')
+        own=data['own']
+        body.append(f'\nТвой рейтинг: {own["rating"]} · место {own["place"]}' if own['place'] else '\nОткрой мини-приложение и запишись в рейтинг.')
+        body.append(f'За победу — 200–1 000 ₣. До {data["daily"]} боёв в сутки (МСК).')
+        nav=[Button(text='Моё место',callback_data=f'alt:{chat}:{data["season"]}:me')]
+        if data['page']:nav.insert(0,Button(text='←',callback_data=f'alt:{chat}:{data["season"]}:{data["page"]-1}'))
+        if data['page']+1<data['pages']:nav.append(Button(text='→',callback_data=f'alt:{chat}:{data["season"]}:{data["page"]+1}'))
+        archives=[]
+        index=data['seasons'].index(data['season'])
+        if index+1<len(data['seasons']):archives.append(Button(text='Прошлый сезон',callback_data=f'alt:{chat}:{data["seasons"][index+1]}:0'))
+        if data['archived']:archives.append(Button(text='Текущий сезон',callback_data=f'alt:{chat}:{data["current_season"]}:0'))
+        return '\n'.join(body),Markup(inline_keyboard=[nav]+([archives] if archives else []))
     body = [f'<b>⚔️ Топ арены · {data["season"]}</b>',
         "Все чаты · один рейтинг на аккаунт" + (" · сезон завершён" if data["archived"] else ""), ""]
     for row in data["entries"]:

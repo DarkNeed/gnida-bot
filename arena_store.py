@@ -1094,6 +1094,10 @@ class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArena
 
     def _arena_finish_locked(self, row: dict, state: dict) -> None:
         # Called only while status is active, within the action transaction.
+        if state.get('rank_echo'):
+            from arena_echo_rank import finish
+            finish(self,row,state)
+            return
         if state.get("mirror_token"):
             self._mirror_finish_battle_locked(row, state)
             return
@@ -1270,6 +1274,7 @@ class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArena
                         finish_reason="surrender",
                     )
                 elif skill_id == "potion":
+                    if state.get('rank_echo'):raise ValueError('В рейтинге расходники недоступны.')
                     item = self.connection.execute(
                         "SELECT * FROM arena_inventory WHERE chat_id=? AND owner_id=? AND kind='potion' AND content_id='healing'",
                         (RPG_SCOPE, actor),
@@ -1405,7 +1410,7 @@ class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArena
                 old_state=json.loads(old["state_json"] or "{}")
                 if old_state.get("mirror_token"):
                     raise ValueError("Продолжайте зеркальный забег через его меню.")
-                if old_state.get('guard_escape') or old_state.get('finish_reason')=='guard_recruited':
+                if old_state.get('guard_escape') or old_state.get('rank_echo') or old_state.get('finish_reason')=='guard_recruited':
                     raise ValueError('Этот бой не открывает следующий этаж.')
                 if (
                     old["mode"] != "wasteland"

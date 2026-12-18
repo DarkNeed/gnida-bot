@@ -92,6 +92,7 @@ def direct(db, row, actor, revision, sid, choice_id=None, target=None, *, interc
         _save(db, 'battle', row, data)
         return
     if sid == 'potion':
+        if data.get('rank_echo'):raise ValueError('В рейтинге расходники недоступны.')
         f = data['sides'][key]
         if f['potion_used'] or f['hp'] >= f['stats']['max_hp']:raise ValueError('Зелье сейчас нельзя использовать.')
         from arena_global import RPG_SCOPE

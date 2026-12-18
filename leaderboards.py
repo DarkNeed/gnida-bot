@@ -36,6 +36,8 @@ def elo_delta(rating, opponent, score):
 
 class LeaderboardsMixin:
     def _connect_leaderboards(self):
+        from arena_echo_rank import connect
+        connect(self)
         self._ensure_column("arena_battles", "ranked", "INTEGER NOT NULL DEFAULT 0")
         self.connection.executescript(f"""
             CREATE TABLE IF NOT EXISTS arena_ratings (

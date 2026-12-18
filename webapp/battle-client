@@ -681,7 +681,7 @@ function battleScreen(data,{vitals,casts}={}){
   if(!data.state.finished&&brood.some(([,u])=>u.owner===far)){
     enemySprite=enemySprite.replace(/^<([a-z]+) /, '<$1 data-battle-target="'+far+'" role="button" tabindex="0" aria-label="Выбрать цель: '+esc(b.name)+'" ');
   }
-  app.innerHTML='<section class="battle">'+top("Арена",data.state.guard_escape?'ПОБЕГ · СТРАЖ':data.state.mirror_token?'ЗЕРКАЛО · '+((data.state.mirror_boss??data.floor===5)?'БОСС'+(data.state.mirror_floor_length?' · ЭТАЖ '+data.floor+' / 10':''):'ЭТАЖ '+data.floor+' / '+(data.state.mirror_layout===2?10:5)):data.mode==="wasteland"?"ПУСТОШЬ · ЭТАЖ "+data.floor:"ГНИДА · ПОШАГОВЫЕ БОИ",'<span class="pill">'+(demo?"ДЕМО":data.stake?data.stake+" ₣":data.ranked?"РЕЙТИНГ":"БЕЗ СТАВКИ")+'</span>')+
+  app.innerHTML='<section class="battle">'+top("Арена",data.state.rank_echo?'РЕЙТИНГ · БОЙ С ИИ':data.state.guard_escape?'ПОБЕГ · СТРАЖ':data.state.mirror_token?'ЗЕРКАЛО · '+((data.state.mirror_boss??data.floor===5)?'БОСС'+(data.state.mirror_floor_length?' · ЭТАЖ '+data.floor+' / 10':''):'ЭТАЖ '+data.floor+' / '+(data.state.mirror_layout===2?10:5)):data.mode==="wasteland"?"ПУСТОШЬ · ЭТАЖ "+data.floor:"ГНИДА · ПОШАГОВЫЕ БОИ",'<span class="pill">'+(demo?"ДЕМО":data.state.rank_echo?data.state.rank_echo.prize+' ₣ за победу':data.stake?data.stake+" ₣":data.ranked?"РЕЙТИНГ":"БЕЗ СТАВКИ")+'</span>')+
     '<div class="field">'+hud(b,far,!data.state.finished&&data.state.action_queue)+'<div class="podium enemy"></div>'+enemySprite+'<div class="podium player"></div>'+fighterImage(a,"sprite player","sprite-"+near)+scenePropMarkup(a.scene_prop,'player')+scenePropMarkup(b.scene_prop,'enemy')+hud(a,near,!data.state.finished&&data.state.action_queue)+'<div class="status-row enemy" id="statuses-'+far+'" aria-label="Эффекты противника"></div><div class="status-row player" id="statuses-'+near+'" aria-label="Эффекты твоего бойца"></div></div><div class="turnbanner" id="turn"></div><div class="turn-timer" id="turn-timer" role="timer" hidden></div><section class="panel" id="panel" aria-live="polite"></section><footer class="foot"><span id="round">ХОД '+data.state.turn+'</span>'+(data.state.mirror_token&&data.actor_id===data.state.sides.a.controller_id?button("К забегу","mirror:"+data.state.mirror_token,"small"):"")+button("В меню","menu","small")+'</footer></section>';
   const field=app.querySelector('.battle .field');
   window.ArenaHats?.mount(field);
@@ -725,8 +725,9 @@ function renderActions(){
   if(st.finished){
     const winner=st.winner?st.sides[st.winner].name:"";
     const guardResult=st.finish_reason==='guard_recruited'||st.guard_escape;
-    panel.innerHTML='<div class="battlelog">'+(st.finish_reason==='guard_recruited'?'Страж принят':st.escaped?'Побег удался. Ты свободен.':winner?"Победа: "+esc(winner):"Ничья")+'<div class="muted">'+(guardResult?'Без наград арены':'Опыт: '+Object.values(st.rewards||{}).join(" / ")+' XP'+(st.payout?" · Приз "+st.payout+" ₣":""))+'</div></div>'+
-      (guardResult?button('К рабам и стражам','guard-holdings','primary'):st.mirror_token?(current.actor_id===st.sides.a.controller_id?button("Итоги / продолжить забег","mirror:"+st.mirror_token,"primary"):""):current.mode==="wasteland"&&st.winner==="a"?button("Следующий этаж","next","primary"):"");
+    const echo=st.echo_result;
+    panel.innerHTML='<div class="battlelog">'+(st.finish_reason==='guard_recruited'?'Страж принят':st.escaped?'Побег удался. Ты свободен.':winner?"Победа: "+esc(winner):"Ничья")+'<div class="muted">'+(echo?'Рейтинг: '+echo.rating+' ('+(echo.delta>=0?'+':'')+echo.delta+')'+(echo.francs?' · +'+echo.francs+' ₣':''):guardResult?'Без наград арены':'Опыт: '+Object.values(st.rewards||{}).join(" / ")+' XP'+(st.payout?" · Приз "+st.payout+" ₣":""))+'</div></div>'+
+      (st.rank_echo?button('К рейтингу','rankback','primary'):guardResult?button('К рабам и стражам','guard-holdings','primary'):st.mirror_token?(current.actor_id===st.sides.a.controller_id?button("Итоги / продолжить забег","mirror:"+st.mirror_token,"primary"):""):current.mode==="wasteland"&&st.winner==="a"?button("Следующий этаж","next","primary"):"");
     if(current.actor_id===st.sides.a.controller_id)panel.innerHTML+=petRewards(st.pet_rewards);
     if(st.rating_result){const r=st.rating_result;panel.innerHTML+='<div class="note"><b>Рейтинг · '+esc(r.season)+'</b><p>'+esc(r.reason)+'</p>'+['a','b'].map(k=>'<p>'+esc(st.sides[k].name)+': <b>'+r.ratings[k]+'</b> ('+(r.deltas[k]>=0?'+':'')+r.deltas[k]+')</p>').join('')+'</div>';}
     for(const k of ["a","b"])document.getElementById("sprite-"+k).classList.toggle("defeated",st.sides[k].hp===0);
@@ -1145,6 +1146,14 @@ function skillOfferScreen(data){
   app.innerHTML='<section class="menu">'+top('Выбор навыка','РАЗВИТИЕ ПЕРСОНАЖА',button('Обновить','refresh','small'))+'<div class="content">'+moveChoicePanel(p,s,choices,caption,'offerswap:',extra)+'</div></section>';
 }
 function arenaLeaderboardBody(data){
+  if(data?.echo){
+    const top=data.archived?'Сезон завершён':data.registered?'Очки: '+data.own.rating+' · место '+(data.own.place||'—')+' · попыток сегодня: '+data.left+'/'+data.daily:'Запишись, чтобы сохранить сборку и бросать вызовы.';
+    const actions=data.archived?'':data.registered?button('Обновить сборку','rankrefresh','small')+button('Выйти из рейтинга','rankexit','small'):button('Записаться','rankjoin','primary');
+    const entries=data.entries.map(r=>'<div class="card"><b>#'+r.place+' · '+esc(r.name)+'</b><p>'+r.rating+' очков · ур. '+r.level+' · '+r.wins+' побед / '+r.losses+' поражений / '+r.draws+' ничьих</p>'+(r.can_fight?button('Вызвать ИИ · '+r.prize+' ₣ за победу','rankfight:'+r.actor_id,'small'):'')+'</div>').join('');
+    const nav=(data.page?button('←','rankpage:'+data.season+':'+(data.page-1),'small'):'')+button('Моё место','rankpage:'+data.season+':me','small')+(data.page+1<data.pages?button('→','rankpage:'+data.season+':'+(data.page+1),'small'):'');
+    const older=data.seasons[data.seasons.indexOf(data.season)+1];
+    return '<div class="card"><h2>Рейтинг арены · '+esc(data.season)+'</h2><p>'+esc(top)+'</p><div class="row">'+actions+'</div></div>'+(entries||'<div class="note">Участников пока нет.</div>')+'<div class="row">'+nav+(older?button('Прошлый сезон','rankpage:'+older+':0','small'):'')+(data.archived?button('Текущий сезон','rankpage:'+data.current_season+':0','small'):'')+'</div><div class="note">Ты играешь против сохранённой сборки соперника. Очки меняются только у вызывающего. Победа приносит 200–1 000 ₣ по рейтингу соперника; сдача — поражение. Не более одного вызова тому же сопернику за 24 часа и '+data.daily+' боёв в сутки (МСК). Обычные дуэли рейтинг не меняют.</div>';
+  }
   if(!data)return '<div class="note">Рейтинг пока пуст. Начни рейтинговый бой командой <b>/рейт @участник</b>. Пять учтённых боёв открывают место в топе.</div>';
   const own=data.own,nav=[];
   if(data.page)nav.push(button('←','rankpage:'+data.season+':'+(data.page-1),'small'));
@@ -1210,7 +1219,7 @@ function menuScreen(data){
     const p=data.personal;
     body+='<section class="card"><h2>Походы</h2><p class="muted">Пустошь, зеркальные этажи и заказы гильдии.</p><div class="stack">'+
       (p?arenaButton('В Пустошь','waste:'+p.user_id,'mountain','primary')+arenaButton('Зеркальная Пустошь','mirrorstart:p:'+p.user_id,'mirror','',(data.mirror_runs||[]).some(r=>r.status==='active')):'')+
-      arenaButton('Заказы гильдии','guild','shield')+'</div></section><div class="note">Вызови участника на дуэль через <b>/бой</b> или <b>/рейт</b>.</div>';
+      arenaButton('Заказы гильдии','guild','shield')+'</div></section><div class="note">Обычные дуэли — <b>/бой</b>. Бои против ИИ-сборок игроков — во вкладке «Рейтинг».</div>';
   }
   else if(page==='rankings')body+=data.leaderboard?arenaLeaderboardBody(data.leaderboard):
     data.leaderboardError?'<div class="note">'+esc(data.leaderboardError)+'</div>'+button('Повторить','retryrank','small'):
@@ -1506,6 +1515,12 @@ app.addEventListener("click",async event=>{
   }
   if(cmd==="tab"){page=arg;menuScreen(menu);return;}
   if(cmd==='retryrank'){delete menu.leaderboardError;menuScreen(menu);return;}
+  if(cmd==='rankback'){page='rankings';await openMenu();return;}
+  if(cmd==='rankjoin'||cmd==='rankrefresh'||cmd==='rankexit'){
+    if(cmd==='rankexit'&&!window.confirm('Убрать твою сборку из рейтинга? Очки сезона сохранятся.'))return;
+    await menuAction({rankjoin:'rank_join',rankrefresh:'rank_refresh',rankexit:'rank_exit'}[cmd]);return;
+  }
+  if(cmd==='rankfight'){await menuAction('rank_fight',{target:Number(arg)});return;}
   if(cmd==='rankpage'){
     if(demo){toast('Архив и другие страницы доступны в игре.');return;}
     const [season,number]=arg.split(':');
@@ -1684,6 +1699,7 @@ async function boot(){
     if(/^pharm_-[1-9]\d{0,15}$/.test(start)){location.replace('/pharmacy?entry='+encodeURIComponent(start)+location.hash);return;}
     if(start==='kingdom'||/^kingdom_-?\d+$/.test(start)){await openKingdom(start==='kingdom'?null:Number(start.slice(8)));return;}
     if(/^equipment_-?\d+$/.test(start)){await openEquipment(Number(start.slice(10)));return;}
+    if(/^rank_-?\d+$/.test(start)){chat=Number(start.slice(5));page='rankings';await openMenu();return;}
     if(/^guildshop_-?\d+$/.test(start)){await openGuild(Number(start.slice(10)),'',false,true);return;}
     if(start==='guild'||/^guild_-?\d+$/.test(start)||start.startsWith('guildrun_')){await openGuild(/^guild_-?\d+$/.test(start)?Number(start.slice(6)):null,start.startsWith('guildrun_')?start.slice(9):'');return;}
     if(start==='guildboard'||/^guildboard_-?\d+$/.test(start)){await openGuild(start==='guildboard'?null:Number(start.slice(11)),'',true);return;}
