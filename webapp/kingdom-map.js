@@ -14,11 +14,16 @@
   oak:[51,45,14],pines:[45,49,15],coppice:[47,37,14],slate:[55,29,12],crags:[58,44,13],boulders:[38,25,11],
   'bog-tree':[49,50,16],cypresses:[52,49,15],reeds:[37,28,12],pool:[61,30,15],puddles:[53,29,15],'moss-rock':[47,30,14],
   'snow-firs':[51,49,15],'snow-pine':[41,49,15],'frost-brush':[34,24,12],'snow-crags':[58,46,15],'snow-rocks':[50,31,13],snowdrift:[55,28,13]};
+ const decorations={lanterns:[56,40,17],garden:[54,34,21],statue:[41,43,20],cemetery:[58,39,20],road:[62,43,21]};
+ const accents={'atlas-banner':[23,31,8],'atlas-crown':[21,17,8],'atlas-compass':[85,85,42.5],
+  'event-moon':[36,36,18],'event-star':[36,36,18],'event-sun':[36,36,18],'event-cart':[36,36,18],
+  'special-watchtower':[19,22,10],'special-temple':[20,20,10],'special-wonder':[19,19,9],'special-academy':[16,16,8]};
+ const painted=(kind,attrs='')=>'<use href="#k-'+kind+'" '+attrs+' aria-hidden="true" pointer-events="none"/>';
  const inkPattern=(id,kind,size)=>'<pattern id="'+id+'" width="'+size+'" height="'+size+'" patternUnits="userSpaceOnUse"><image href="'+asset(kind)+'" width="'+size+'" height="'+size+'" preserveAspectRatio="xMidYMid slice"/></pattern>';
  const defs=`<defs>
  <radialGradient id="k-earth" cx=".35" cy=".58" r=".8"><stop stop-color="#2c2d2b"/><stop offset="1" stop-color="#202122"/></radialGradient>
  ${inkPattern('k-atlas-paper','paper',514)}
- ${Object.entries(definitions).map(([kind,[w,h,b]])=>atlasImage(kind,w,h,b,'id="k-'+kind+'"')).join('')}
+ ${Object.entries({...definitions,...decorations,...accents}).map(([kind,[w,h,b]])=>atlasImage(kind,w,h,b,'id="k-'+kind+'"')).join('')}
  </defs>`;
  const center=t=>[45+t.q*60+(t.r%2)*30,46+t.r*52];
  const rounded=n=>Math.round(n*10)/10;
@@ -140,17 +145,21 @@
    'atlas-routes':wrap('<defs><filter id="k-path-brush" x="-4%" y="-8%" width="108%" height="116%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".24 .27" numOctaves="2" seed="41" result="bristles"/><feDisplacementMap in="SourceGraphic" in2="bristles" scale="4.8" xChannelSelector="R" yChannelSelector="G"/></filter></defs>'+routePaint(defaultRiver,true))};
  }
 
- const flag=(color,x,y)=>'<g transform="translate('+x+' '+y+')" stroke-linejoin="round"><path d="M0 13V0" stroke="#483f35" stroke-width="1.5"/><path d="M0 1q7-3 15 0l-4 3 4 3Q7 4 0 7Z" fill="'+color+'" stroke="#433e38" stroke-width=".9"/></g>';
+ const emblems={crown:'♛',moon:'☾',sun:'☀',skull:'☠',rose:'✿',tower:'♜'};
+ const flag=(color,x,y,emblem)=>'<g class="k-painted-flag" transform="translate('+x+' '+y+')" pointer-events="none">'+
+  painted('atlas-banner')+'<circle cx="2.5" cy="-10.5" r="'+(emblem?4.7:3.2)+'" fill="'+(/^#[a-f\d]{6}$/i.test(color)?color:'#b8a38a')+'" stroke="#372f26" stroke-width=".9"/>'+
+  (emblem?'<text x="2.5" y="-8.1" text-anchor="middle" font-size="7" fill="#211e18">'+(emblems[emblem]||emblems.crown)+'</text>':'')+'</g>';
  function art(tile,towns){
   const owner=towns.find(t=>t.id===tile.town),e=owner?.estate,land=e?.tiles?.[tile.q+':'+tile.r];
   if(tile.camp){
    const c=tile.camp,ruin=c.status==='ruins';
    return '<g class="k-live-camp '+(ruin?'ruin':'')+'"><use href="#k-'+(ruin?'ruin':'camp')+'"/>'+(ruin?'':flag(c.color,9,-24))+'<rect x="-20" y="23" width="40" height="3" rx="1.5" fill="#222b2b"/><rect x="-20" y="23" width="'+(40*c.hp/c.max_hp)+'" height="3" rx="1.5" fill="'+c.color+'"/>'+(c.busy?'<circle cx="23" cy="-15" r="3.5" fill="#e7b56a"/>':'')+'</g>';
   }
-  if(land?.decoration&&land.decoration!=='none'&&!towns.some(t=>t.q===tile.q&&t.r===tile.r))return decor(land.decoration,e.color);
+  if(land?.decoration&&land.decoration!=='none'&&!towns.some(t=>t.q===tile.q&&t.r===tile.r))return decor(land.decoration);
   if(tile.site?.kind==='war')return '<g class="k-mini-war"><use href="#k-fort"/>'+flag('#c48a78',1,-25)+'</g>';
   const capital=towns.find(t=>t.q===tile.q&&t.r===tile.r);
-  if(capital)return '<g class="k-mini-town '+(capital.own?'own':'')+'" transform="translate(11 -2)" style="--estate-color:'+(e?.color||'#91b9bc')+'"><path d="M4-11v-23l18 4-18 8" class="k-town-flag" style="fill:var(--estate-color)"/><text x="7" y="-25" font-size="8" fill="#101a22">'+({crown:'♛',moon:'☾',sun:'☀',skull:'☠',rose:'✿',tower:'♜'}[e?.emblem]||'♛')+'</text></g>'+(capital.stage===3?'<path d="M0-26 3-19 10-23 7-14H-7L-10-23-3-19Z" fill="#e2c078" stroke="#352a20"/>':'')+townAccents(e);
+  if(capital)return '<g class="k-mini-town '+(capital.own?'own':'')+'">'+flag(e?.color||'#91b9bc',25,-14,e?.emblem||'crown')+'</g>'+
+   (capital.stage===3?painted('atlas-crown','transform="translate(0 -23)"'):'')+townAccents(e);
   if(tile.site){
    const s=tile.site,kind=s.kind==='faction'?'keep':s.kind==='boss'?'rift':'ruin';
    return '<g class="k-mini-site"><use href="#k-'+kind+'"/>'+(kind==='keep'?flag(({velvet:'#c388b4',heating:'#ba8c58',light:'#d2ca91',grave:'#7caa9c'}[s.target]||'#b8a3cf'),9,-24):'')+'</g>';
@@ -165,17 +174,19 @@
   const scale=.77+((roll>>>11)&15)*.018,dx=((roll>>>18)&15)-7,dy=((roll>>>23)&7)-3;
   return '<g class="k-terrain-art" data-k-biome-art="'+biome+'" transform="translate('+dx+' '+dy+') scale('+((roll&128)?-scale:scale)+' '+scale+')"><use href="#k-'+kind+'"/></g>';
  }
- function decor(kind,color){
-  const shapes={lanterns:'<path d="M-19 16v-35h8m25 35v-35h8" stroke="#8a9b9c"/><circle cx="-11" cy="-15" r="4" fill="#f2d289"/><circle cx="22" cy="-15" r="4" fill="#f2d289"/>',garden:'<ellipse cy="12" rx="26" ry="12" fill="#385546"/><path d="M-20 12Q0-12 21 12M0 18V-6" fill="none" stroke="#acc391"/><circle cy="-6" r="6" fill="'+color+'"/>',statue:'<path d="M-13 18h26v-5H-13ZM-5 13V-7h10v20m-10-16-10 8m20-8 10 8" fill="#aeb8af" stroke="#758991"/><circle cy="-13" r="6" fill="#bac1b4"/>',cemetery:'<path d="M-20 17v-20m-6 6h12M0 20V-10m-7 8H7m14 17V-1m-5 6h10" stroke="#a8b3a8" stroke-width="3"/>',road:'<path d="M-28 15 25-15" stroke="#9a9b8c" stroke-width="15"/><path d="M-23 10 24-17M-15 15 29-10m-38 0 7 10m5-18 7 9m5-16 7 10" stroke="#50605e" fill="none"/>'};
-  return '<g class="k-land-decoration">'+(shapes[kind]||'')+'</g>';
+ function decor(kind){
+  return Object.hasOwn(decorations,kind)?'<g class="k-land-decoration">'+painted(kind)+'</g>':'';
  }
+ const specials={academy:'special-academy',caravan:'event-cart',watchtower:'special-watchtower',temple:'special-temple',siegeworks:'fort',wonder:'special-wonder'};
+ const special=(kind,x)=>Object.hasOwn(specials,kind)?painted(specials[kind],'transform="translate('+x+' 23) scale('+(kind==='caravan'?.44:kind==='siegeworks'?.34:.9)+')"'):'';
  function townAccents(e){
-  return (e?.specials?.includes('wonder')?'<path d="m-23-26 6-7 6 7-6 7Z" fill="#ddc184" stroke="#fff0bd"/>':'')+(e?.specials?.includes('temple')?'<path d="M-27 12V-5l4-6 4 6v17" fill="#b8b593" stroke="#65736d"/>':'');
+  return (e?.specials?.includes('wonder')?painted('special-wonder','transform="translate(-23 -26) scale(.8)"'):'')+
+   (e?.specials?.includes('temple')?painted('special-temple','transform="translate(-24 4)"'):'');
  }
- const foreground=`<g class="k-atlas-ink"><text x="125" y="74" transform="rotate(-8 125 74)">ШЕПЧУЩИЙ ЛЕС</text><text x="685" y="584" transform="rotate(-4 685 584)">ПУСТОШИ ПЕПЛА</text><text x="320" y="446" transform="rotate(66 320 446)">ТИХАЯ</text></g><g class="k-compass" transform="translate(908 590)"><circle r="31"/><circle r="26"/><path d="M0-43 7-7 40 0 7 7 0 43-7 7-40 0-7-7Z"/><path d="M-20-20 0-7 20-20 7 0 20 20 0 7-20 20-7 0Z"/><text y="-48">С</text></g><rect x="10" y="10" width="944" height="632" rx="7" fill="none" stroke="#c4b98b" stroke-opacity=".28" pointer-events="none"/>`;
+ const foreground=`<g class="k-atlas-ink"><text x="125" y="74" transform="rotate(-8 125 74)">ШЕПЧУЩИЙ ЛЕС</text><text x="685" y="584" transform="rotate(-4 685 584)">ПУСТОШИ ПЕПЛА</text><text x="320" y="446" transform="rotate(66 320 446)">ТИХАЯ</text></g><g class="k-compass" transform="translate(908 590)">${painted('atlas-compass')}<text y="-48">С</text></g><rect x="10" y="10" width="944" height="632" rx="7" fill="none" stroke="#c4b98b" stroke-opacity=".28" pointer-events="none"/>`;
  function marker(e){
-  const symbol={moon:'<path d="M-3-8a8 8 0 1 0 9 10A9 9 0 0 1-3-8Z"/>',star:'<path d="m0-10 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1Z"/>',sun:'<circle r="5"/><path d="M0-12v3m0 18v3M-12 0h3m18 0h3M-8-8l2 2M6 6l2 2M-8 8l2-2M6-6l2-2"/>',cart:'<path d="M-10 3h17V-5H-7l-3 8Zm1 2-2 4m17-4 2 4M-3-9h4"/><circle cx="-6" cy="9" r="2"/><circle cx="5" cy="9" r="2"/>'}[e.icon];
-  return '<g class="k-timed-marker '+(e.claimed?'claimed':'')+'" transform="translate(18 -22)" pointer-events="none"><circle r="16"/>'+symbol+'</g>';
+  const kind='event-'+e.icon;
+  return '<g class="k-timed-marker '+(e.claimed?'claimed':'')+'" transform="translate(18 -22)" pointer-events="none">'+painted(Object.hasOwn(accents,kind)?kind:'event-star')+'</g>';
  }
  function lights(view){return view.towns.map(t=>{const[x,y]=center(t);return '<g class="k-night-lights" pointer-events="none"><circle cx="'+x+'" cy="'+(y+3)+'" r="13" fill="#f8c76f" opacity=".14"/><circle cx="'+x+'" cy="'+(y+3)+'" r="2" fill="#ffe2a0"/></g>';}).join('');}
  const cityCenter=(q,r)=>[164+q*60+r*30,149+r*52];
@@ -186,5 +197,5 @@
  function citySprite(kind){
   return cities.has(kind)?'<img data-city-art="'+kind+'" src="'+asset(kind)+'" alt="" draggable="false">':'';
  }
- window.KingdomAtlas={background,ownership,art,foreground,marker,lights,decor,hex,center,asset,townKind,settlementFor,settlementSprite,cityCenter,cityGround,citySprite,biomeAt,biomeName,paintSources};
+ window.KingdomAtlas={background,ownership,art,foreground,marker,lights,decor,flag,special,hex,center,asset,townKind,settlementFor,settlementSprite,cityCenter,cityGround,citySprite,biomeAt,biomeName,paintSources};
 })();

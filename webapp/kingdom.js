@@ -105,12 +105,13 @@
   }
   function progression(t){const p=t.promotion;return '<section class="k-panel k-stage"><span class="k-kicker">ДОЛГИЙ ПУТЬ · БЕЗ ПЛАТНОЙ ПЕРЕМОТКИ</span><h3>'+(p?esc(p.name):'Столица основана')+'</h3>'+(p?'<div class="k-requirements">'+p.checks.map(c=>'<span class="'+(c.ok?'ok':'')+'">'+(c.ok?'✓ ':'○ ')+esc(c.text)+'</span>').join('')+'</div><p>'+(p.ready_at>view.now?'До требуемого возраста: '+remaining(p.ready_at)+' ':'')+'Таймер нельзя купить за франки. После перехода: до '+p.lands+' земель и постройки '+p.building_cap+' уровня.</p>'+btn('Новый этап · '+number(p.price)+' ₣','promote',busy||!p.allowed||!!t.construction||municipal()<p.price,'k-secondary'):'<p>Жёсткий предел: семь земель. Казна и победы над NPC не расширяют его. Курс и верование — в Совете. Осады — во вкладке «Войны».</p>')+'</section>';}
   function mapArt(tile,town,camp){
-   if(tile.starter)return '<g class="k-starter-symbol"><path d="M12-13v-20l19 4-19 7" fill="#e1c582" stroke="#382f21"/><path d="M17-27l4-3 4 3-4 3z" fill="#382f21"/></g>';
+   const atlas=window.KingdomAtlas;
+   if(tile.starter)return '<g class="k-starter-symbol">'+atlas.flag('#d7b778',23,-13,'sun')+'</g>';
    const e=town?.estate,decoration=e?.tiles?.[tile.q+':'+tile.r]?.decoration;
    let art=window.KingdomAtlas.art({...tile,site:mapLayers.sites?tile.site:null,camp:mapLayers.camps?camp:null},view.towns);
    if(town?.q===tile.q&&town?.r===tile.r){
-    if(decoration&&decoration!=='none')art+='<g transform="translate(-13 18) scale(.52)">'+window.KingdomAtlas.decor(decoration,e.color)+'</g>';
-    if(inspecting&&tile.q===selected?.q&&tile.r===selected?.r)art+=(e?.specials||[]).map((s,i)=>'<g transform="translate('+(i*15-15)+' 23)"><circle r="7" fill="#142333" stroke="#d5b17a" stroke-width=".7"/><text text-anchor="middle" y="3" font-size="9" fill="#e2cb9a">'+({academy:'⚔',caravan:'♞',watchtower:'♜',temple:'✧',siegeworks:'⚒',wonder:'♛'}[s]||'')+'</text></g>').join('');
+    if(decoration&&decoration!=='none')art+='<g transform="translate(-13 18) scale(.52)">'+atlas.decor(decoration)+'</g>';
+    if(inspecting&&tile.q===selected?.q&&tile.r===selected?.r)art+=(e?.specials||[]).map((s,i)=>atlas.special(s,i*18-18)).join('');
    }
    return art;
   }

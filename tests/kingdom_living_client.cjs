@@ -16,6 +16,14 @@ let input='';process.stdin.on('data',s=>input+=s);process.stdin.on('end',async()
  assert.match(app.innerHTML,/data-k-biome-art="swamp"/);
  assert.match(app.innerHTML,/atlas-land-v3\.webp/);
  assert.match(app.innerHTML,/atlas-routes-v3\.webp/);
+ for(const name of ['lanterns','garden','statue','cemetery','road','atlas-banner','atlas-crown','atlas-compass','event-moon','event-star','event-sun','event-cart','special-watchtower','special-temple','special-wonder','special-academy']){
+  assert.ok(fs.statSync('webapp/assets/kingdom-paint/'+name+'-v3.webp').size>0);
+  assert.ok(app.innerHTML.includes('/'+name+'-v3.webp'));
+ }
+ assert.match(atlas.marker({icon:'cart',claimed:true}),/k-timed-marker claimed.*#k-event-cart/);
+ assert.match(atlas.flag('#a1b2c3',0,0,'moon'),/#k-atlas-banner.*#a1b2c3.*☾/);
+ assert.match(atlas.decor('cemetery'),/#k-cemetery/);
+ assert.equal(atlas.decor('none'),'');
  assert.doesNotMatch(app.innerHTML,/feGaussianBlur|feTurbulence|mix-blend-mode/);
  const rerouted=atlas.background({...view,tiles:view.tiles.map(t=>t.terrain==='river'?{...t,terrain:'plain'}:t)});
  assert.doesNotMatch(rerouted,/atlas-routes-v3\.webp|feTurbulence/);
