@@ -15,6 +15,7 @@ from aiogram.types import (
 from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from arena_links import arena_link
 from arena_web import require_member
+from bot_config import BOT_OWNER_ID
 from handlers.raids import RaidPublisher, create_raid_router
 from handlers.transfers import handle_transfers
 from handlers.routes import (
@@ -29,6 +30,7 @@ OFFER_RE = re.compile(
     re.I | re.S,
 )
 MENU_RE = re.compile(r"^\s*/(?:арена|arena)(?:@\w+)?\s*$", re.I)
+DEV_PANEL_RE = re.compile(r"^\s*/(?:читпанель|devpanel)(?:@\w+)?\s*$", re.I)
 ARENA_TOP_RE = re.compile(r"^\s*[/!]?топ(?:@\w+)?\s+арены\s*$", re.I)
 ITEM_TRANSFER_RE = re.compile(
     r"^\s*(?:[/!]?передать)(?:@\w+)?\s+(?:трактат(?:ы|ов)?|предмет(?:ы|ов)?)\b\s*(?P<payload>.*)$",
@@ -214,6 +216,26 @@ def create_arena_router(db, bot, username, enabled, publisher, *, username_looku
                 ]
             ),
         )
+
+    @router.message(F.chat.type == 'private', F.from_user.id == BOT_OWNER_ID, text_or_caption_regexp(DEV_PANEL_RE))
+    async def arena_dev_panel(message: Message):
+        if not enabled:
+            await message.answer('Арена пока отключена.')
+            return
+        selected=await db.selected_menu_chat(message.from_user.id)
+        if not selected:
+            await message.answer('Сначала выбери чат в /menu: франки будут изменяться именно в нём.')
+            return
+        chat=int(selected if isinstance(selected,int) else selected['chat_id'])
+        try:
+            await require_member(bot,chat,message.from_user.id)
+            await db.arena_require_enabled(chat)
+        except ValueError as error:
+            await message.answer(str(error))
+            return
+        await message.answer('Панель разработчика. Изменения применяются только к твоему аккаунту.',
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть чит-панель',
+                url=arena_link(username,f'dev_{chat}'))]]))
 
     @router.message(text_or_caption_regexp(ITEM_TRANSFER_RE))
     async def transfer_arena_item(message: Message):

@@ -69,6 +69,8 @@ def utc_timestamp() -> int:
 class ArenaMixin(ArenaMarketMixin, MirrorMixin, RaidMixin, PetMixin, GlobalArenaMixin, CharacterMixin, ArenaQteMixin, RPMixin, GuildMixin, EquipmentMixin, KingdomMixin, NazarickDungeonMixin, ArenaCosmeticsMixin):
     def _connect_arena(self) -> None:
         import arena_slave_guards
+        from arena_dev_panel import connect as connect_dev_panel
+        connect_dev_panel(self)
         arena_slave_guards.connect(self)
         self._connect_qte()
         self._connect_rp()

@@ -423,6 +423,7 @@ function progressionScreen(p){
   profileId=p.user_id;page=p.personal?'personalProfile':'slaveProfile';
   const options=choice.options||[];
   app.innerHTML='<section class="menu progression">'+top('Выбор '+(choice.level===5?'класса':'подкласса'),'УРОВЕНЬ '+choice.level)+'<div class="card"><h2>'+esc(p.name||p.class_name)+'</h2><p>Выбери развитие или останься в текущем классе. Уровень, опыт и изученные навыки не сбрасываются.</p><p class="muted">До решения этот боец не может начать новый бой. Карточки прокручиваются вбок.</p><div class="class-row" role="group" aria-label="Варианты класса">'+options.map(c=>'<button class="class-option'+(c.current?' current-class':'')+'" data-do="progression:'+esc(c.id)+'" '+(!choice.can_choose?'disabled':'')+'><img src="'+esc(c.avatar_url)+'" data-fallback="/static/assets/ragamuffin.png" alt="'+esc(c.name)+'"><span class="class-label">'+esc(c.name)+'</span><span class="pill">'+(c.current?'ОСТАТЬСЯ':choice.level===20?'РАЗВИТЬ':'ВЫБРАТЬ')+'</span><span class="muted">'+esc(c.description||'')+'</span></button>').join('')+'</div>'+(!choice.can_choose?'<p class="note">'+(choice.busy?'Сначала заверши текущий бой / зеркальный забег.':'Заверши текущую RPG-активность и обнови меню.')+'</p>'+button('Вернуться в меню','choiceback','small'):'')+'</div></section>';
+  if(menu?.developer_panel)app.querySelector('.progression .card')?.insertAdjacentHTML('beforeend',button('Панель разработчика','devopen','small'));
   audio.refresh();
 }
 
@@ -1049,12 +1050,54 @@ function showHatFit(){
 function arenaLobbyNavigation(data){
   const primary=[['personal','Персонаж','person'],['battles','Бои','swords'],['inventory','Инвентарь','bag'],['wardrobe','Облик','frame']];
   const tab=page==='personalProfile'?'personal':page==='appearance'?'wardrobe':['raids','rankings'].includes(page)?'battles':page==='sellConfirm'?'inventory':page;
-  const moreOpen=['merchant','forge','forgeConfirm'].includes(page);
+  const moreOpen=['merchant','forge','forgeConfirm','developer'].includes(page);
   return '<nav class="arena-lobby-tabs" aria-label="Разделы арены">'+primary.map(([key,label,icon])=>
     '<button type="button" class="arena-ui-button" data-do="tab:'+key+'" aria-current="'+(tab===key?'page':'false')+'">'+arenaIcon(icon)+'<span>'+label+'</span></button>').join('')+'</nav>'+
     '<details class="arena-lobby-more"'+(moreOpen?' open':'')+'><summary>Мир и сервисы</summary><div class="arena-lobby-links">'+
     button('Гильдия','guild')+button('Карта','kingdom')+(data.chat_id<0?button('Культы','cults'):'')+
-    button('Торговец','tab:merchant')+button('Кузница','tab:forge')+button('Владения','holdings')+button('Питомцы','pets')+'</div></details>';
+    button('Торговец','tab:merchant')+button('Кузница','tab:forge')+button('Владения','holdings')+button('Питомцы','pets')+
+    (data.developer_panel?button('Панель разработчика','devopen'):'')+'</div></details>';
+}
+const devOperations={level:'Уровень',rank:'Ранг охотника',francs:'Франки',materials:'Материалы',potions:'Зелья'};
+let devData=null,devError='',devLoading=false,devRetry=null;
+function developerBody(data){
+  if(!data.developer_panel)return '<p class="note">Нет доступа.</p>';
+  if(devError)return '<p class="note">'+esc(devError)+'</p>'+button('Повторить','devreload','small');
+  if(!devData||devData.chat!==data.chat_id||devData.slot!==characterSlot())return '<p class="note" role="status">Открываю панель разработчика…</p>';
+  const d=devData,v=d.values,off=d.busy||busy,number=(id,min,max,value)=>'<input id="dev-'+id+'" type="number" inputmode="numeric" min="'+min+'" max="'+max+'" step="1" value="'+value+'"'+(off?' disabled':'')+'>';
+  const select=(id,value)=>'<select id="dev-'+id+'"'+(off?' disabled':'')+'>'+d.ranks.map(r=>'<option'+(r===value?' selected':'')+'>'+esc(r)+'</option>').join('')+'</select>';
+  const write=(key,label)=>button(label,'devwrite:'+key,'small',off);
+  const audit=d.history.map(h=>'<p><b>'+esc(devOperations[h.action]||h.action)+'</b> · слот '+h.slot+' · '+esc(new Date(h.created*1000).toLocaleString('ru-RU'))+'<br><small>'+esc(Object.entries(h.changes).map(([k,pair])=>k==='materials'?Object.keys(pair[1]).filter(r=>pair[0][r]!==pair[1][r]).map(r=>`${r}: ${pair[0][r]} → ${pair[1][r]}`).join(', '):`${{xp:'Опыт',...devOperations}[k]||k}: ${pair[0]} → ${pair[1]}`).join(' · ')||'Без изменения значения')+'</small></p>').join('');
+  return '<section class="card"><h2>Панель разработчика</h2><p>Только твой аккаунт. Активный слот №'+d.slot+' · кошелёк чата '+esc(d.chat)+'. Это реальные сохранённые данные.</p>'+button('Обновить значения','devreload','small')+(d.busy?'<p class="note">Заверши текущий бой или поход, чтобы редактировать данные.</p>':'')+'</section>'+
+    '<section class="card stack"><h3>Прогресс</h3><label>Уровень активного персонажа '+number('level',1,d.limits.level,v.level)+'</label>'+write('level','Поставить уровень')+'<label>Ранг охотника (весь аккаунт) '+select('rank',v.rank)+'</label>'+write('rank','Поставить ранг')+'</section>'+
+    '<section class="card stack"><h3>Франки и тестовые припасы</h3><label>Баланс чата, ₣ '+number('francs',0,d.limits.francs,v.francs)+'</label>'+write('francs','Установить баланс')+
+    '<label>Ранг материала '+select('material-rank',v.rank)+'</label><p class="muted">Запасы: '+d.ranks.map(r=>esc(r)+': '+v.materials[r]).join(' · ')+'</p><label>Количество материалов '+number('materials',1,d.limits.materials,10)+'</label>'+write('materials','Добавить материалы')+
+    '<label>Зелья лечения (есть '+v.potions+') '+number('potions',1,d.limits.potions,5)+'</label>'+write('potions','Добавить зелья')+'</section>'+
+    '<section class="card"><h3>Последние изменения</h3>'+(audit||'<p class="muted">История пуста.</p>')+'</section>';
+}
+async function loadDeveloperPanel(force=false){
+  if(!menu?.developer_panel||devLoading)return;
+  if(!force&&devData?.chat===chat&&devData?.slot===characterSlot())return;
+  devLoading=true;devError='';const requestedChat=chat;
+  try{const value=await api('/api/arena-dev/'+requestedChat);if(chat===requestedChat)devData=value;}
+  catch(e){if(chat===requestedChat)devError=e.message;}
+  finally{devLoading=false;if(page==='developer'&&menu?.developer_panel)menuScreen(menu);}
+}
+async function writeDeveloperPanel(action){
+  if(!menu?.developer_panel||page!=='developer'||!devData||devData.busy||busy)return;
+  const input=document.getElementById('dev-'+action);if(!input||!input.reportValidity())return;
+  const value=action==='rank'?input.value:input.valueAsNumber;
+  if(action!=='rank'&&!Number.isSafeInteger(value)){toast('Введи целое число.');return;}
+  const body={action,value,slot:devData.slot,confirm:true};
+  if(['level','rank','francs'].includes(action))body.expected=devData.values[action];
+  if(action==='materials')body.rank=document.getElementById('dev-material-rank').value;
+  const description=body.expected===undefined?String(value)+(body.rank?' · '+body.rank:''):body.expected+' → '+value;
+  if(!window.confirm(devOperations[action]+': '+description+'?'))return;
+  const signature=chat+':'+JSON.stringify(body),nonce=devRetry?.signature===signature?devRetry.nonce:forgeNonce();
+  devRetry={signature,nonce};busy=true;
+  try{devData=await api('/api/arena-dev/'+chat,{...body,nonce});devRetry=null;toast(devData.notice);}
+  catch(e){toast(e.message);}
+  finally{busy=false;if(page==='developer')menuScreen(menu);}
 }
 function activeProfile(){return [menu?.personal].filter(Boolean).find(p=>p.user_id===profileId&&p.personal===(page==="personalProfile"));}
 function forgeInfo(item){const d=item.details||{},shown={...d,effects:(d.effects||[]).map(e=>e.kind==='resource_leech'?{...e,value:-Math.abs(e.value)}:e)};return item.kind==='skill'?'<p class="muted">Активный навык · нужен уровень '+esc(d.unlock_level||1)+'</p>'+skillInfo(shown):itemInfo(item);}
@@ -1207,13 +1250,14 @@ function menuScreen(data){
   menu=data;chat=data.chat_id;token="";current=null;
   const selected=(page==='personalProfile'||page==='slaveProfile')?activeProfile():null;
   const required=(page==='personalProfile'||page==='slaveProfile')&&selected?.progression_choice?selected:[data.personal].find(p=>p?.progression_choice?.can_choose);
-  if(required){progressionScreen(required);return;}
+  if(required&&!(page==='developer'&&data.developer_panel)){progressionScreen(required);return;}
   if(['personal','personalProfile'].includes(page)&&data.personal?.skill_offers?.length&&!data.characters?.busy&&!data.active?.length){skillOfferScreen(data);return;}
   if(page!=="appearance"||spriteDraft&&spriteDraft.slot!==characterSlot())clearSpriteDraft();
   let body=arenaLobbyNavigation(data);
   if(['battles','raids','rankings'].includes(page))body+='<div class="tabs arena-battle-tabs">'+[['battles','Походы','mountain'],['raids','Рейды','crown'],['rankings','Рейтинг','trophy']].map(([key,label,icon])=>arenaButton(label,'tab:'+key,icon,page===key?'selected':'')).join('')+'</div>';
   if(data.winter_event===true&&['personal','battles'].includes(page))body+='<a class="arena-season-banner" href="'+esc(data.winter_url?winterUrl(chat):'/winter-review')+'"><span>СЕЗОННОЕ СОБЫТИЕ<b>Мандариновое нашествие</b></span><span aria-hidden="true">→</span></a>';
-  if(page==='forge'||page==='forgeConfirm')body+=forgeBody(data);
+  if(page==='developer')body+=developerBody(data);
+  else if(page==='forge'||page==='forgeConfirm')body+=forgeBody(data);
   else if(page==='wardrobe')body+=arenaWardrobe(data);
   else if(page==='battles'){
     const p=data.personal;
@@ -1329,6 +1373,7 @@ function menuScreen(data){
   audio.refresh();
   if(page==='appearance')syncSpritePreview();
   if(page==='rankings'&&!data.leaderboard&&!data.leaderboardError)void loadArenaRanking(data);
+  if(page==='developer'&&data.developer_panel&&!devError)void loadDeveloperPanel();
 }
 async function openMenu(){
   window.ArenaQTEWatch?.close();
@@ -1515,6 +1560,9 @@ app.addEventListener("click",async event=>{
   }
   if(cmd==="tab"){page=arg;menuScreen(menu);return;}
   if(cmd==='retryrank'){delete menu.leaderboardError;menuScreen(menu);return;}
+  if(cmd==='devopen'&&menu?.developer_panel){page='developer';devData=null;devError='';menuScreen(menu);return;}
+  if(cmd==='devreload'&&menu?.developer_panel){await loadDeveloperPanel(true);return;}
+  if(cmd==='devwrite'&&Object.hasOwn(devOperations,arg)){await writeDeveloperPanel(arg);return;}
   if(cmd==='rankback'){page='rankings';await openMenu();return;}
   if(cmd==='rankjoin'||cmd==='rankrefresh'||cmd==='rankexit'){
     if(cmd==='rankexit'&&!window.confirm('Убрать твою сборку из рейтинга? Очки сезона сохранятся.'))return;
@@ -1700,6 +1748,7 @@ async function boot(){
     if(start==='kingdom'||/^kingdom_-?\d+$/.test(start)){await openKingdom(start==='kingdom'?null:Number(start.slice(8)));return;}
     if(/^equipment_-?\d+$/.test(start)){await openEquipment(Number(start.slice(10)));return;}
     if(/^rank_-?\d+$/.test(start)){chat=Number(start.slice(5));page='rankings';await openMenu();return;}
+    if(/^dev_-?\d+$/.test(start)){chat=Number(start.slice(4));page='developer';await openMenu();return;}
     if(/^guildshop_-?\d+$/.test(start)){await openGuild(Number(start.slice(10)),'',false,true);return;}
     if(start==='guild'||/^guild_-?\d+$/.test(start)||start.startsWith('guildrun_')){await openGuild(/^guild_-?\d+$/.test(start)?Number(start.slice(6)):null,start.startsWith('guildrun_')?start.slice(9):'');return;}
     if(start==='guildboard'||/^guildboard_-?\d+$/.test(start)){await openGuild(start==='guildboard'?null:Number(start.slice(11)),'',true);return;}

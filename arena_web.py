@@ -552,7 +552,9 @@ def create_arena_app(
     avatars = GuildAvatarCache(bot)
 
     async def app_menu(chat,actor):
+        from arena_dev_panel import is_owner
         result=await menu_view(db,chat,actor)
+        if is_owner(actor):result['developer_panel']=True
         result['identity']=arena_identity(actor,await db.get_user(chat,actor),'menu',chat)
         result['characters']['payments_enabled']=pets_payments_enabled
         result['winter_event']=winter_store.season() is not None
@@ -784,6 +786,19 @@ def create_arena_app(
         actor = request[ACTOR]
         await read_member(chat, actor)
         return web.json_response(await app_menu(chat, actor))
+
+    async def developer_panel(request):
+        from arena_dev_panel import access,is_owner
+        actor=request[ACTOR]
+        if not is_owner(actor):return web.json_response({'error':'Только для владельца бота.'},status=403)
+        chat=int(request.match_info['chat'])
+        if request.method=='POST':
+            await db.arena_require_enabled(chat)
+            await require_member(bot,chat,actor)
+        else:await read_member(chat,actor)
+        body=await request.json() if request.method=='POST' else None
+        if request.method=='POST' and not isinstance(body,dict):raise ValueError('Некорректный запрос.')
+        return web.json_response(await access(db,chat,actor,body),headers={'Cache-Control':'private, no-store'})
 
     async def get_arena_avatar(request):
         actor = request[ACTOR]
@@ -1185,6 +1200,8 @@ def create_arena_app(
     app.router.add_get("/api/mirror/{token}", get_mirror)
     app.router.add_post("/api/mirror/{token}", post_mirror)
     app.router.add_get("/api/menu/{chat}", get_menu)
+    app.router.add_get('/api/arena-dev/{chat}',developer_panel)
+    app.router.add_post('/api/arena-dev/{chat}',developer_panel)
     app.router.add_get(r"/api/arena/avatar/{scope:menu|battle|raid}/{context}/{user:\d+}", get_arena_avatar)
     app.router.add_get("/api/leaderboard/{chat}", get_leaderboard)
     app.router.add_post("/api/menu/{chat}", post_menu)
