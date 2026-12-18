@@ -47,6 +47,7 @@ from aiogram.types import (
     User,
 )
 
+from arena_links import arena_link
 from blackjack import full_hand, hand_total, visible_hand
 from backup_archive import (
     archive_snapshot, split_archive, BACKUP_PART_BYTES, MIN_BACKUP_PART_BYTES,
@@ -1336,30 +1337,26 @@ def create_router(
     checkers_render_lock = asyncio.Lock()
     last_challenge_edit_at = 0.0
 
-    def slave_menu_keyboard(user_id: int) -> InlineKeyboardMarkup:
-        buttons = [
-            [InlineKeyboardButton(text="🔄 Сменить чат", callback_data="sm:chats")],
-            [
-                InlineKeyboardButton(text="👥 Мои рабы", callback_data="sm:slaves"),
-                InlineKeyboardButton(text="⭐ Приоритет", callback_data="sm:priority"),
-            ],
-            [
-                InlineKeyboardButton(text="🎮 Статистика игр", callback_data="sm:games"),
-                InlineKeyboardButton(text="📖 Гайд", callback_data="sm:guide"),
-            ],
-            [
-                InlineKeyboardButton(text="💰 Франки", callback_data="sm:francs"),
-                InlineKeyboardButton(text="🏢 Предприятия", callback_data="sm:business"),
-            ],
-            [
-                InlineKeyboardButton(text="🧰 Подработка", callback_data="sm:work"),
-                InlineKeyboardButton(text="🔓 Выкупиться", callback_data="sm:buyout"),
-            ],
-            [InlineKeyboardButton(text="💜 Поддержать", callback_data="sm:support")],
-            [InlineKeyboardButton(text="⚔️ Арена", callback_data="sm:arena")],
-            [InlineKeyboardButton(text="🏰 Владения · мини-приложение", callback_data="sm:holdings")],
-        ]
-        return InlineKeyboardMarkup(inline_keyboard=buttons)
+    def slave_menu_keyboard(*, arena_on: bool, slavery_on: bool, has_owner: bool) -> InlineKeyboardMarkup:
+        rows = []
+        destinations = []
+        if arena_on:
+            destinations.append(InlineKeyboardButton(text="⚔️ Арена", callback_data="sm:arena"))
+        if slavery_on:
+            destinations.append(InlineKeyboardButton(text="🏰 Владения", callback_data="sm:holdings"))
+        if destinations:
+            rows.append(destinations)
+        economy = [InlineKeyboardButton(text="💰 Кошелёк", callback_data="sm:francs")]
+        if slavery_on:
+            economy.append(InlineKeyboardButton(text="⚒️ Хозяйство", callback_data="sm:estate"))
+        rows.append(economy)
+        if has_owner:
+            rows.append([InlineKeyboardButton(text="🔓 Условия выкупа", callback_data="sm:buyout")])
+        rows.append([
+            InlineKeyboardButton(text="💬 Сменить чат", callback_data="sm:chats"),
+            InlineKeyboardButton(text="⋯ Ещё", callback_data="sm:more"),
+        ])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
 
     def captcha_keyboard(captcha_id: int, correct_emoji: str) -> InlineKeyboardMarkup:
         choices = [correct_emoji] + random.sample(
@@ -1777,6 +1774,14 @@ def create_router(
 
     async def slave_menu_home(user_id: int, chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
         await database.settle_businesses_for_user(user_id)
+        francs, slavery_on, arena_on = await asyncio.gather(
+            database.franc_balance(chat_id, user_id),
+            database.feature_enabled(chat_id, "slavery"),
+            database.feature_enabled(chat_id, "arena"),
+        )
+        body = f"<b>Главное меню</b>\n💰 Баланс: <b>{francs} ₣</b>"
+        if not slavery_on:
+            return body, slave_menu_keyboard(arena_on=arena_on, slavery_on=False, has_owner=False)
         counts, owners = await asyncio.gather(
             database.owned_worker_counts(chat_id,user_id),
             database.list_owners_globally(user_id),
@@ -1790,30 +1795,34 @@ def create_router(
             status = "раб"
         else:
             status = "свободен"
-        owner_lines = "\n".join(
-            f"• @{html.escape(row['username']) if row['username'] else html.escape(row['display_name'] or str(row['owner_id']))}"
-            f" · {html.escape(row['chat_title'] or 'неизвестный чат')}"
-            for row in owners[:5]
+        owner_names = ", ".join(
+            html.escape("@" + row["username"] if row["username"] else row["display_name"] or str(row["owner_id"]))
+            for row in owners[:3]
         )
-        owner_text = f"\nВладельцы:\n{owner_lines}" if owner_lines else ""
-        francs = await database.franc_balance(chat_id, user_id)
-        keyboard=slave_menu_keyboard(user_id)
-        slavery_on=await database.feature_enabled(chat_id,'slavery')
-        arena_on=await database.feature_enabled(chat_id,'arena')
-        hidden=set() if slavery_on else {'sm:slaves','sm:priority','sm:business','sm:work','sm:buyout'}
-        if not arena_on:hidden.add('sm:arena')
-        rows=[[b for b in row if b.callback_data not in hidden] for row in keyboard.inline_keyboard]
-        keyboard=InlineKeyboardMarkup(inline_keyboard=[row for row in rows if row])
-        if not slavery_on:
-            return f'<b>Игровое меню</b>\nФранки: <b>{francs} ₣</b>\nРабовладение выключено. Личный персонаж общий для всех чатов.',keyboard
-        return (
-            "<b>Рабовладение</b>\n"
-            f"Статус: <b>{status}</b>\n"
-            f"Твоих рабов: {counts['total']} (игроки: {counts['human']}, NPC: {counts['npc']})\n"
-            f"Франки: <b>{francs} ₣</b>{owner_text}\n\n"
-            "Личный персонаж общий для всех чатов. Выбери раздел.",
-            keyboard,
-        )
+        body += (f"\n\nСтатус: <b>{status}</b>\n"
+                 f"Твоих рабов: {counts['total']} (игроки: {counts['human']}, NPC: {counts['npc']})")
+        if owner_names:
+            body += f"\n{'Владелец' if len(owners) == 1 else 'Владельцы'}: {owner_names}"
+            if len(owners) > 3:
+                body += f" и ещё {len(owners) - 3}"
+        return body, slave_menu_keyboard(arena_on=arena_on, slavery_on=True, has_owner=bool(owners))
+
+    def slave_menu_estate() -> tuple[str, InlineKeyboardMarkup]:
+        return "<b>⚒️ Хозяйство</b>\nСписок рабов, приоритет передачи, предприятия и смены.", InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="👥 Мои рабы", callback_data="sm:slaves"),
+             InlineKeyboardButton(text="⭐ Приоритет", callback_data="sm:priority")],
+            [InlineKeyboardButton(text="🏢 Предприятия", callback_data="sm:business"),
+             InlineKeyboardButton(text="🧰 Подработка", callback_data="sm:work")],
+            [InlineKeyboardButton(text="← Главное меню", callback_data="sm:home")],
+        ])
+
+    def slave_menu_more() -> tuple[str, InlineKeyboardMarkup]:
+        return "<b>⋯ Ещё</b>\nСтатистика мини-игр, правила и поддержка бота.", InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎮 Статистика игр", callback_data="sm:games"),
+             InlineKeyboardButton(text="📖 Гайд", callback_data="sm:guide")],
+            [InlineKeyboardButton(text="💜 Поддержать", callback_data="sm:support")],
+            [InlineKeyboardButton(text="← Главное меню", callback_data="sm:home")],
+        ])
 
     async def slave_menu_slaves(user_id: int, chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
         rows = await database.list_owned_workers(chat_id,user_id)
@@ -1932,7 +1941,6 @@ def create_router(
         from handlers.enterprises import enterprise_menu
         body,keyboard=await enterprise_menu(database,user_id,chat_id)
         if arena_username:
-            from arena_links import arena_link
             keyboard.inline_keyboard.insert(0,[InlineKeyboardButton(text='🏰 Управлять в мини-приложении',url=arena_link(arena_username,f'holdings_{chat_id}'))])
         return body,keyboard
 
@@ -2090,8 +2098,9 @@ def create_router(
         if not owners:
             return "<b>🔓 Выкуп</b>\nТы свободен.", slave_menu_back_keyboard()
         if arena_username:
-            return ('<b>🔓 Выкуп из рабства</b>\nЕсли владелец назначил выкуп, его цена видна в разделе «Рабы → Стражи». '
-                    'У NPC правила прежние: открой торговца во Владениях.',
+            return ('<b>🔓 Выкуп из рабства</b>\n'
+                    'В разделе «Владения → Рабы → Стражи» видны условия побега и цена выкупа, если владелец её назначил.\n'
+                    'Для выкупа у NPC открой «Владения → Торговец».',
                     InlineKeyboardMarkup(inline_keyboard=[
                         [InlineKeyboardButton(text='Открыть владения',url=arena_link(arena_username,f'holdings_{chat_id}'))],
                         [InlineKeyboardButton(text='← Меню',callback_data='sm:home')]]))
@@ -4176,7 +4185,7 @@ def create_router(
                     await callback.answer("Кнопка относится к другому чату. Открой его через «Сменить чат».", show_alert=True)
                     return
             base_action=action.split(':',1)[0]
-            if base_action in {'holdings','slaves','priority','business','work','buyout','bc','bn','bd','bw','bs','br','job','buy','p'} and not await database.feature_enabled(menu_chat_id,'slavery'):
+            if base_action in {'holdings','estate','slaves','priority','business','work','buyout','bc','bn','bd','bw','bs','br','job','buy','p'} and not await database.feature_enabled(menu_chat_id,'slavery'):
                 await callback.answer('Рабовладение выключено в этом чате.',show_alert=True)
                 return
             if base_action=='arena' and not await database.feature_enabled(menu_chat_id,'arena'):
@@ -4190,8 +4199,11 @@ def create_router(
         notice: str | None = None
         if action == "home":
             body, keyboard = await slave_menu_home(user_id, menu_chat_id)
+        elif action == "estate":
+            body, keyboard = slave_menu_estate()
+        elif action == "more":
+            body, keyboard = slave_menu_more()
         elif action == 'holdings':
-            from arena_links import arena_link
             body='🏰 Владения\nРабы, массовое назначение на предприятия и экспедиции. Данные отдельные для каждого чата.'
             buttons=[[InlineKeyboardButton(text='← Меню',callback_data='sm:home')]]
             if arena_username:
@@ -4199,7 +4211,6 @@ def create_router(
             else:body+='\nМини-приложение отключено: WEBAPP_URL ещё не настроен.'
             keyboard=InlineKeyboardMarkup(inline_keyboard=buttons)
         elif action == "arena":
-            from arena_links import arena_link
             body = "⚔️ Арена\nЕдиный персонаж для всех чатов, Пустошь и рейды. Один навык — одно нажатие."
             buttons = [[InlineKeyboardButton(text="⬅️ Меню", callback_data="sm:home")]]
             if arena_username:
@@ -4367,9 +4378,9 @@ def create_router(
             body, keyboard = await slave_menu_buyout(user_id, menu_chat_id)
         elif action.startswith("buy:"):
             if arena_username:
-                body, keyboard = await slave_menu_buyout(user_id, menu_chat_id)
-                await callback.answer('Цена выкупа теперь назначается владельцем. Проверь Владения.', show_alert=True)
-                if callback.message:await callback.message.edit_text(body,reply_markup=keyboard,parse_mode='HTML')
+                view = await slave_menu_buyout(user_id, menu_chat_id)
+                await edit_menu_callback(callback, scoped_menu_view(view, menu_chat),
+                                         "Цена выкупа назначается владельцем. Проверь Владения.")
                 return
             try:
                 _, raw_chat_id, raw_owner_id = action.split(":", 2)

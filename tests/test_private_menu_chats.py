@@ -89,7 +89,7 @@ class PrivateMenuChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Твоих рабов: 1", body)
         self.assertIn("<b>рабовладелец</b>", body)
         self.assertNotIn("Другой чат", body)
-        self.assertIn("sm:c:-100:priority", {b.callback_data for b in self.buttons(keyboard)})
+        self.assertIn("sm:c:-100:estate", {b.callback_data for b in self.buttons(keyboard)})
         second = await self.click("sm:select:-200")
         body, _ = self.view(second)
         self.assertIn("50 ₣", body)
@@ -102,6 +102,41 @@ class PrivateMenuChatTests(unittest.IsolatedAsyncioTestCase):
         body, _ = self.view(await self.click("sm:home"))
         self.assertIn("Чат: Другой чат", body)
         self.assertIn("50 ₣", body)
+
+    async def test_home_groups_actions_and_only_shows_buyout_in_the_owners_chat(self):
+        body, home = self.view(await self.click("sm:select:-100"))
+        self.assertIn("<b>Главное меню</b>", body)
+        self.assertEqual([b.callback_data for b in home.inline_keyboard[0]],
+                         ["sm:c:-100:arena", "sm:c:-100:holdings"])
+        self.assertNotIn("sm:c:-100:buyout", {b.callback_data for b in self.buttons(home)})
+        _, estate = self.view(await self.click("sm:c:-100:estate"))
+        self.assertEqual({b.callback_data for b in self.buttons(estate)}, {
+            "sm:c:-100:slaves", "sm:c:-100:priority", "sm:c:-100:business",
+            "sm:c:-100:work", "sm:c:-100:home", "sm:chats",
+        })
+        _, more = self.view(await self.click("sm:c:-100:more"))
+        self.assertEqual({b.callback_data for b in self.buttons(more)}, {
+            "sm:c:-100:games", "sm:guide", "sm:support", "sm:c:-100:home", "sm:chats",
+        })
+        _, owned_home = self.view(await self.click("sm:select:-200"))
+        self.assertIn("sm:c:-200:buyout", {b.callback_data for b in self.buttons(owned_home)})
+
+    async def test_buyout_with_webapp_links_to_holdings_and_keeps_chat_scope(self):
+        router = create_router(self.db, arena_username="GnidoBot")
+        self.handler = next(item.callback for item in router.callback_query.handlers
+                            if item.callback.__name__ == "slave_menu_callback")
+        await self.click("sm:select:-100")
+        balance = await self.db.franc_balance(-200, 10)
+        for action in ("buyout", "buy:-200:30"):
+            with self.subTest(action=action):
+                body, keyboard = self.view(await self.click(f"sm:c:-200:{action}"))
+                self.assertIn("Чат: Другой чат", body)
+                self.assertIn("Рабы → Стражи", body)
+                self.assertIn("https://t.me/GnidoBot?startapp=holdings_-200",
+                              {button.url for button in self.buttons(keyboard)})
+                self.assertIn("sm:c:-200:home", {button.callback_data for button in self.buttons(keyboard)})
+        self.assertEqual(await self.db.franc_balance(-200, 10), balance)
+        self.assertEqual((await self.db.get_owner(-200, 10))["owner_id"], 30)
 
     async def test_npc_only_owner_sees_count_status_and_safe_plain_name_in_menu(self):
         from uuid import uuid4
