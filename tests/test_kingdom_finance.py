@@ -19,7 +19,12 @@ class FinanceTests(unittest.IsolatedAsyncioTestCase):
     budget=towns.KingdomTests.budget
 
     async def found(self,actor=10,chat=-100,q=7):
-        return await self.action('found',actor,chat,q=q,r=5,name='Налоговый рай')
+        result=await self.action('found',actor,chat,q=q,r=5,name='Налоговый рай')
+        # These tests measure only taxes; invasion penalties have a separate suite.
+        with self.db.connection:
+            self.db.connection.execute('UPDATE city_invasions SET next_check=? WHERE town IN (SELECT id FROM kingdom_towns WHERE chat=? AND owner=?)',
+                                       (self.now+365*DAY,chat,actor))
+        return result
 
     async def setup_tax(self,rate='normal',funds=10000):
         await self.found();row=self.town();d=row['data']

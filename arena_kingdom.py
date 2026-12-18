@@ -206,9 +206,13 @@ class KingdomMixin(KingdomSiegeMixin):
 
     def _kingdom_view_locked(self, chat, actor):
         self._kingdom_siege_advance_locked(chat)
-        world=self._kingdom_world_locked(chat);camps.advance(self,world,kingdom_now());rows=[]
+        from arena_raid import raid_day
+        now=kingdom_now()
+        cities.collect_rent(self,raid_day(now),chat=chat,actor=actor)
+        world=self._kingdom_world_locked(chat);camps.advance(self,world,now);rows=[];city_invasions={}
         for raw in self.connection.execute('SELECT id FROM kingdom_towns WHERE chat=? ORDER BY id',(chat,)).fetchall():
             row=self._kingdom_row_locked(raw['id']);self._kingdom_advance_locked(row,world)
+            city_invasions[row['id']]=invasions.state(self,row,now)
             if row['owner']==actor:finance.touch(self,row,kingdom_now())
             rows.append(row)
         claims={(r['q'],r['r']):r['town'] for r in self.connection.execute('SELECT * FROM kingdom_tiles WHERE chat=?',(chat,))}
@@ -237,9 +241,9 @@ class KingdomMixin(KingdomSiegeMixin):
         return dict(chat=chat,actor=actor,now=kingdom_now(),width=WIDTH,height=HEIGHT,tiles=tiles,terrains=TERRAINS,
             environment=world_time.environment(kingdom_now()),map_events=timed,
             camps=living,regions=cities.REGIONS,
-            invasions={row['id']:invasions.state(self,row,kingdom_now()) for row in rows},
+            invasions=city_invasions,
             starter_city=dict(id=cities.STARTER,name=cities.city_name(self,chat),q=cities.STARTER_POINT[0],r=cities.STARTER_POINT[1]),
-            home=next((dict(h) for h in self.connection.execute('SELECT town,plot,style FROM city_homes WHERE chat=? AND actor=?',(chat,actor))),None),
+            home=cities.home_for(self,chat,actor),
             city_guilds={g['id']:g for g in cities.boards(self,chat)},city_guild_costs=cities.UPGRADE_COSTS,
             towns=[self._kingdom_public_locked(row,world,actor) for row in rows],balance=balance['balance'] if balance else 0,
             eligibility=dict(level=profile['level'],rank=hunter['rank'],allowed=profile['level']>=15 and hunter['rank']>=3,price=FOUND_PRICE),
@@ -259,10 +263,15 @@ class KingdomMixin(KingdomSiegeMixin):
             town=None if ident==cities.STARTER else self._kingdom_row_locked(ident)
             if town and town['chat']!=chat:raise ValueError('Поселение находится в другом чате.')
             with self.connection:
+                from arena_raid import raid_day
+                now=kingdom_now()
                 return dict(id=ident, name=town['name'] if town else cities.city_name(self,chat),
                     neutral=town is None, own=bool(town and town['owner']==actor),
-                    invasion=invasions.state(self,town,kingdom_now()) if town else None,
-                    housing=cities.housing(town),homes=cities.interior(self,chat,actor,ident,town))
+                    invasion=invasions.state(self,town,now) if town else None,
+                    residence=cities.residence_view(self,chat,actor,ident,raid_day(now)),
+                    rent=cities.rent_cost(town['data']['stage']) if town and town['owner']!=actor else 0,
+                    housing=cities.housing(town,self),homes=cities.interior(self,chat,actor,ident,town),
+                    building_options=cities.BUILDINGS if town and town['owner']==actor else {})
 
     def _kingdom_hero_locked(self, row, actor):
         from arena_encounters import create_encounter
@@ -318,7 +327,7 @@ class KingdomMixin(KingdomSiegeMixin):
                     budget_deposit=('amount',),tax_activate=(),tax_rate=('rate',),
                     camp_march=('camp','camp_revision','tactic'),land_style=('style','color','emblem'),
                     land_decor=('q','r','name','description','decoration'),special_build=('special',),special_remove=('special',),
-                    city_home=('plot',),city_home_style=('style',),city_guild_build=(),city_guild_name=('name',),city_defend=(),city_expand=())
+                    city_home=('plot',),city_home_style=('style',),city_guild_build=(),city_guild_name=('name',),city_defend=(),city_expand=(),city_plot_build=('plot','kind'))
         if action not in fields:raise ValueError('Неизвестное действие поселения.')
         relevant=('action','town','revision','confirm')+fields[action]
         request=json.dumps(dict(chat=chat,data={key:data[key] for key in relevant if key in data}),sort_keys=True,ensure_ascii=False)
@@ -347,10 +356,9 @@ class KingdomMixin(KingdomSiegeMixin):
                     if action=='city_home':
                         plot=data.get('plot')
                         if type(plot) is not int or not 1<=plot<=len(places):raise ValueError('Выбери дом.')
+                        if places[plot-1]['building']:raise ValueError('На участке уже есть общественная постройка.')
                         if places[plot-1]['resident'] and not places[plot-1]['own']:raise ValueError('Дом уже занят.')
-                        self.connection.execute('''INSERT INTO city_homes(chat,actor,town,plot) VALUES(?,?,?,?)
-                            ON CONFLICT(chat,actor) DO UPDATE SET town=excluded.town,plot=excluded.plot''',(chat,actor,ident,plot))
-                        result['notice']='Дом выбран.'
+                        result['notice']=cities.move_home(self,chat,actor,ident,plot,now)
                     else:
                         style=data.get('style')
                         if style not in ('wood','stone','blue'):raise ValueError('Выбери облик дома.')
@@ -388,7 +396,10 @@ class KingdomMixin(KingdomSiegeMixin):
                     if action in ('recruit','march','reform','siege','camp_march','special_build'):finance.guard(row)
                     if action in ('annex','promote','city_expand') and d['military'].get('siege_lock'):
                         raise ValueError('Территория и этап поселения заблокированы до завершения осады.')
-                    if action=='city_expand':
+                    if action=='city_plot_build':
+                        result['notice']=cities.build_on_plot(self,row,actor,data.get('plot'),data.get('kind'))
+                        self._kingdom_log(row,result['notice'],now)
+                    elif action=='city_expand':
                         result['notice']=cities.expand_housing(self,row,finance.spend)
                         self._kingdom_log(row,result['notice'],now)
                     elif action in ('city_guild_build','city_guild_name'):

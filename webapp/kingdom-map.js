@@ -8,7 +8,7 @@
  const asset=kind=>'/static/assets/kingdom-paint/'+kind+'-v3.webp';
  const townKind=town=>(town.stage>1?'city':'village')+'-'+(styles.includes(town.estate?.style)?town.estate.style:'frontier');
  const settlementFor=(tile,town)=>tile.starter?'starter':town&&town.q===tile.q&&town.r===tile.r?townKind(town):null;
- const atlasImage=(kind,width,height,bottom,attrs='')=>'<image '+attrs+' href="'+asset(kind)+'" x="'+(-width/2)+'" y="'+(bottom-height)+'" width="'+width+'" height="'+height+'" preserveAspectRatio="xMidYMax meet" aria-hidden="true" pointer-events="none"/>';
+ const atlasImage=(kind,width,height,bottom,attrs='')=>'<image '+attrs+' href="'+asset(kind)+(Object.hasOwn(decorations,kind)||Object.hasOwn(accents,kind)?'?v=ink':'')+'" x="'+(-width/2)+'" y="'+(bottom-height)+'" width="'+width+'" height="'+height+'" preserveAspectRatio="xMidYMax meet" aria-hidden="true" pointer-events="none"/>';
  const settlementSprite=(kind,stage)=>kind&&(kind==='starter'||settlements.includes(kind))?
   atlasImage(kind,stage===3?67:stage===1?49:57,stage===3?59:stage===1?45:51,19,'class="k-settlement-sprite"'):'';
  const definitions={grove:[54,48,15],ridge:[59,44,13],ruin:[45,43,16],fort:[53,46,17],keep:[39,44,17],rift:[47,46,16],camp:[51,39,18],
@@ -148,8 +148,8 @@
 
  const emblems={crown:'♛',moon:'☾',sun:'☀',skull:'☠',rose:'✿',tower:'♜'};
  const flag=(color,x,y,emblem)=>'<g class="k-painted-flag" transform="translate('+x+' '+y+')" pointer-events="none">'+
-  painted('atlas-banner')+'<circle cx="2.5" cy="-10.5" r="'+(emblem?4.7:3.2)+'" fill="'+(/^#[a-f\d]{6}$/i.test(color)?color:'#b8a38a')+'" stroke="#372f26" stroke-width=".9"/>'+
-  (emblem?'<text x="2.5" y="-8.1" text-anchor="middle" font-size="7" fill="#211e18">'+(emblems[emblem]||emblems.crown)+'</text>':'')+'</g>';
+  painted('atlas-banner')+'<path d="M-5.8-14l2 .1 .1 10.1-2.2 .4z" fill="'+(/^#[a-f\d]{6}$/i.test(color)?color:'#b8a38a')+'" opacity=".42"/>'+
+  (emblem?'<text x=".3" y="-7.6" text-anchor="middle" font-size="6.8" fill="#362e24">'+(Object.hasOwn(emblems,emblem)?emblems[emblem]:emblems.crown)+'</text>':'')+'</g>';
  function art(tile,towns){
   const owner=towns.find(t=>t.id===tile.town),e=owner?.estate,land=e?.tiles?.[tile.q+':'+tile.r];
   if(tile.camp){
@@ -193,8 +193,9 @@
  function cityLayout(count){
   // Keep the original numbered plots anchored; new plots extend the outer streets.
   const positions=[[0,0],[1,-1],[-1,0],[0,-1],[1,0],[-1,1],[0,1],[0,-2],[1,-2],[2,-2],[-1,-1],[2,-1],[-2,0],[2,0],[-2,1],[1,1],[-2,2],[-1,2],[0,2]];
-  for(let n=3;positions.length<count;n++)for(let r=-n;r<=n;r++)for(let q=-n;q<=n;q++){
-   if(Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r))===n&&(q===0||r===0||q+r===0))positions.push([q,r]);
+  const ring=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+  for(let n=3;positions.length<count;n++)for(let offset=0;offset<n;offset++)for(const [i,[q,r]] of ring.entries()){
+   const [q2,r2]=ring[(i+1)%6];positions.push([q*(n-offset)+q2*offset,r*(n-offset)+r2*offset]);
   }
   const raw=positions.slice(0,count).map(([q,r])=>[q*60+r*30,r*52]);
   const width=88+2*Math.max(...raw.map(([x])=>Math.abs(x))),height=90+2*Math.max(...raw.map(([,y])=>Math.abs(y)));

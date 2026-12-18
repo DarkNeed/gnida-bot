@@ -22,6 +22,7 @@ let input='';process.stdin.on('data',s=>input+=s);process.stdin.on('end',async()
  }
  assert.match(atlas.marker({icon:'cart',claimed:true}),/k-timed-marker claimed.*#k-event-cart/);
  assert.match(atlas.flag('#a1b2c3',0,0,'moon'),/#k-atlas-banner.*#a1b2c3.*☾/);
+ assert.doesNotMatch(atlas.flag('#a1b2c3',0,0,'moon'),/<circle/);
  assert.match(atlas.decor('cemetery'),/#k-cemetery/);
  assert.equal(atlas.decor('none'),'');
  assert.doesNotMatch(app.innerHTML,/feGaussianBlur|feTurbulence|mix-blend-mode/);

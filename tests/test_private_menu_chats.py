@@ -126,12 +126,16 @@ class PrivateMenuChatTests(unittest.IsolatedAsyncioTestCase):
         self.handler = next(item.callback for item in router.callback_query.handlers
                             if item.callback.__name__ == "slave_menu_callback")
         await self.click("sm:select:-100")
+        _, front = self.view(await self.click("sm:select:-200"))
+        self.assertEqual(front.inline_keyboard[0][0].text, "🔓 Побег и выкуп")
+        self.assertEqual(front.inline_keyboard[0][0].url, "https://t.me/GnidoBot?startapp=holdings_-200")
+        await self.click("sm:select:-100")
         balance = await self.db.franc_balance(-200, 10)
         for action in ("buyout", "buy:-200:30"):
             with self.subTest(action=action):
                 body, keyboard = self.view(await self.click(f"sm:c:-200:{action}"))
                 self.assertIn("Чат: Другой чат", body)
-                self.assertIn("Рабы → Стражи", body)
+                self.assertIn("первом экране Владений", body)
                 self.assertIn("https://t.me/GnidoBot?startapp=holdings_-200",
                               {button.url for button in self.buttons(keyboard)})
                 self.assertIn("sm:c:-200:home", {button.callback_data for button in self.buttons(keyboard)})

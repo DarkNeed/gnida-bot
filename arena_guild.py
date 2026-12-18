@@ -158,7 +158,8 @@ class GuildMixin:
                 day=raid_day(now)
                 local=city is not None and not contract.get('calibration')
                 if local:
-                    cities.check_quota(self,actor,day,contract)
+                    cities.collect_rent(self,day,chat=chat,actor=actor)
+                    cities.check_quota(self,actor,day,contract,chat,city)
                     if not survey and not cities.remaining(self,cities.board_info(self,chat,city),chat,day,contract_id,now):
                         raise ValueError('Этот заказ отсутствует на доске или уже разобран.')
                 data=dict(contract=contract,nodes=[],position=None,pending=None,votes={},vote_deadline=0,
@@ -422,7 +423,8 @@ class GuildMixin:
             commission=0
             city=d.get('city_board')
             if success and francs and city and city not in (cities.STARTER,'survey'):
-                commission=francs*d.get('city_tax_rates',{}).get(str(actor),10)//100
+                rate=d.get('city_tax_rates',{}).get(str(actor),50)
+                commission=francs-francs//2 if rate==50 else francs*rate//100
                 city_total+=commission
                 francs-=commission
             if francs:self._add_francs_locked(row['chat_id'],actor,francs)
@@ -614,8 +616,13 @@ class GuildMixin:
                 history=self.connection.execute('''SELECT r.id,r.status,r.data_json FROM guild_runs r JOIN guild_members m ON m.run_id=r.id
                     WHERE m.actor_id=? AND r.status NOT IN ('lobby','active') ORDER BY r.created DESC LIMIT 10''',(actor,)).fetchall()
                 now=int(time.time());day=raid_day(now);local=cities.board_info(self,chat,city) if city is not None else None
-                if local:local['tax_rate']=cities.tax_rate(self,chat,actor,city)
-                limits=cities.quota(self,actor,day) if local else None
+                if local:
+                    cities.collect_rent(self,day,chat=chat,actor=actor)
+                    money=self.connection.execute('SELECT balance FROM franc_balances WHERE chat_id=? AND user_id=?',(chat,actor)).fetchone()
+                    local.update(cities.residence_view(self,chat,actor,city,day))
+                    local['tax_rate']=cities.tax_rate(self,chat,actor,city,day)
+                    local['resident_privileges']=local['resident'] and not local['rent_due']
+                limits=cities.quota(self,actor,day,chat,city) if local else None
                 available=[]
                 for c in CONTRACTS.values():
                     idx=RANKS.index(c['rank'])

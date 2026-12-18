@@ -47,6 +47,42 @@ class CityAndGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(interior['homes'][2]['resident']['style'],'blue')
         self.assertFalse(interior['homes'][2]['own'])
 
+    async def test_move_cooldown_is_per_chat_and_preserves_house_style(self):
+        now=2_000_000_000
+        with patch('arena_kingdom.kingdom_now',return_value=now):
+            first=await self.town_action(10,'city_home',town='starter',plot=3)
+            self.assertEqual(first['view']['home']['move_ready_at'],now+cities.MOVE_COOLDOWN)
+            await self.town_action(10,'city_home_style',town='starter',style='blue')
+            same=await self.town_action(10,'city_home',town='starter',plot=3)
+            self.assertEqual(same['view']['home']['move_ready_at'],first['view']['home']['move_ready_at'])
+            with self.assertRaisesRegex(ValueError,'раз в сутки'):
+                await self.town_action(10,'city_home',town='starter',plot=4)
+            other=await self.db.kingdom_action(-200,10,dict(action='city_home',nonce=secrets.token_hex(16),
+                                                           confirm=True,town='starter',plot=6))
+            self.assertEqual(other['view']['home']['plot'],6)
+        with patch('arena_kingdom.kingdom_now',return_value=now+cities.MOVE_COOLDOWN-1):
+            with self.assertRaisesRegex(ValueError,'1 мин'):
+                await self.town_action(10,'city_home',town='starter',plot=4)
+        with patch('arena_kingdom.kingdom_now',return_value=now+cities.MOVE_COOLDOWN):
+            result=await self.town_action(10,'city_home',town='starter',plot=4)
+            self.assertEqual(result['view']['home'],dict(town='starter',plot=4,style='blue',
+                                                       move_ready_at=now+2*cities.MOVE_COOLDOWN))
+            interior=await self.db.kingdom_interior(-100,10,'starter')
+            self.assertIsNone(interior['homes'][2]['resident'])
+
+    def test_existing_homes_migrate_without_retroactive_cooldown(self):
+        with closing(sqlite3.connect(':memory:')) as legacy:
+            legacy.row_factory=sqlite3.Row
+            legacy.executescript("""
+                CREATE TABLE city_homes(chat INTEGER, actor INTEGER, town TEXT, plot INTEGER, style TEXT,
+                                        PRIMARY KEY(chat,actor), UNIQUE(chat,town,plot));
+                INSERT INTO city_homes VALUES(-100,10,'starter',3,'blue');
+            """)
+            db=SimpleNamespace(connection=legacy)
+            cities.connect(db)
+            cities.connect(db)
+            self.assertEqual(cities.home_for(db,-100,10),dict(town='starter',plot=3,style='blue',move_ready_at=0))
+
     async def test_board_geography_and_shared_attempt_limits(self):
         self.assertEqual(cities.region_at(12,8)['ranks'],'AS')
         view=await self.db.guild_view(-100,10,city='starter')
@@ -108,7 +144,7 @@ class CityAndGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.connection.execute("SELECT balance FROM kingdom_budgets WHERE town='fort'").fetchone()[0],5500)
         await self.town_action(20,'city_home',town='fort',plot=1)
         self.assertEqual((await self.db.guild_view(-100,20,city='fort'))['city']['tax_rate'],5)
-        self.assertEqual((await self.db.guild_view(-100,30,city='fort'))['city']['tax_rate'],10)
+        self.assertEqual((await self.db.guild_view(-100,30,city='fort'))['city']['tax_rate'],50)
         self.db.connection.execute("UPDATE city_invasions SET state='warning',deadline=1 WHERE town='fort'")
         self.db.connection.commit()
         observed=await self.db.kingdom_interior(-100,20,'fort')
@@ -123,6 +159,112 @@ class CityAndGuardTests(unittest.IsolatedAsyncioTestCase):
         fight.update(finished=True,won=True)
         with self.db.connection:self.db._raid_finish_locked(raid,fight)
         self.assertEqual((await self.db.kingdom_interior(-100,20,'fort'))['invasion']['state'],'quiet')
+
+    def create_town(self, ident='fort', q=12, r=8, stage=1):
+        from arena_kingdom_rules import initial
+        data=initial(2_000_000_000)
+        data.update(stage=stage)
+        with self.db.connection:
+            self.db.connection.execute('INSERT INTO kingdom_towns(id,chat,owner,name,q,r,data) VALUES(?,?,?,?,?,?,?)',
+                                       (ident,-100,10,'Форт',q,r,json.dumps(data)))
+            self.db.connection.execute('INSERT INTO kingdom_tiles VALUES(-100,?,?,?)',(q,r,ident))
+
+    async def test_resident_orders_and_daily_rent(self):
+        self.create_town(stage=2)
+        with self.db.connection:
+            self.db.connection.execute("INSERT INTO city_guilds VALUES('fort','Доска',1)")
+        now=2_000_000_000
+        with patch('arena_kingdom.kingdom_now',return_value=now),patch('arena_guild.time.time',return_value=now):
+            balance=await self.db.franc_balance(-100,20)
+            await self.town_action(20,'city_home',town='fort',plot=1)
+            guest=await self.db.guild_view(-100,30,city='fort')
+            resident=await self.db.guild_view(-100,20,city='fort')
+            self.assertEqual((guest['limits'],guest['city']['tax_rate']),(dict(same=5,lower=3),50))
+            self.assertEqual((resident['limits'],resident['city']['tax_rate']),(dict(same=10,lower=6),5))
+            self.assertEqual(await self.db.franc_balance(-100,20),balance)
+            with self.db.connection:
+                self.db.connection.execute('INSERT INTO city_guild_attempts VALUES(?,?,?,?)',(20,raid_day(now),'same',7))
+            self.assertEqual((await self.db.guild_view(-100,20,city='fort'))['limits']['same'],3)
+            self.assertEqual((await self.db.guild_view(-200,20,city='starter'))['limits']['same'],0)
+        with patch('arena_kingdom.kingdom_now',return_value=now+86400),patch('arena_guild.time.time',return_value=now+86400):
+            await self.db.kingdom_siege_sweep()
+            await self.db.kingdom_siege_sweep()
+            self.assertEqual(await self.db.franc_balance(-100,20),balance-20)
+            self.assertEqual(self.db.connection.execute("SELECT balance FROM kingdom_budgets WHERE town='fort'").fetchone()[0],20)
+        with self.db.connection:
+            self.db.connection.execute('UPDATE franc_balances SET balance=0 WHERE chat_id=-100 AND user_id=20')
+        with patch('arena_kingdom.kingdom_now',return_value=now+172800),patch('arena_guild.time.time',return_value=now+172800):
+            guest_terms=await self.db.guild_view(-100,20,city='fort')
+            self.assertTrue(guest_terms['city']['rent_due'])
+            self.assertEqual(guest_terms['city']['tax_rate'],50)
+            self.assertEqual(await self.db.franc_balance(-100,20),0)
+
+    async def test_plot_building_and_territory_capacity(self):
+        self.create_town(q=6,r=1)
+        with self.db.connection:
+            self.db.connection.execute("INSERT INTO city_guilds VALUES('fort','Доска',1)")
+        world=await self.db.kingdom_view(-100,10);town=world['towns'][0]
+        original=cities.board_info(self.db,-100,'fort')
+        with self.db.connection:
+            self.db.connection.execute("INSERT INTO kingdom_tiles VALUES(-100,7,1,'fort')")
+        room=await self.db.kingdom_interior(-100,10,'fort')
+        self.assertEqual(room['housing']['plots'],8)
+        self.assertEqual(cities.stock(cities.board_info(self.db,-100,'fort'),-100,'day','c_hunt'),
+                         cities.stock(original,-100,'day','c_hunt')+1)
+        with self.assertRaisesRegex(ValueError,'не твоё'):
+            await self.town_action(20,'city_plot_build',town='fort',revision=town['revision'],plot=8,kind='forge')
+        await self.town_action(20,'city_home',town='fort',plot=7)
+        world=(await self.town_action(10,'budget_deposit',town='fort',revision=town['revision'],amount=20000))['view']
+        rev=world['towns'][0]['revision']
+        with self.assertRaisesRegex(ValueError,'занят'):
+            await self.town_action(10,'city_plot_build',town='fort',revision=rev,plot=7,kind='forge')
+        await self.town_action(10,'city_plot_build',town='fort',revision=rev,plot=8,kind='forge')
+        with self.assertRaisesRegex(ValueError,'общественная'):
+            await self.town_action(30,'city_home',town='fort',plot=8)
+        with self.db.connection:
+            self.db.connection.execute("DELETE FROM kingdom_tiles WHERE town='fort' AND q=7")
+        room=await self.db.kingdom_interior(-100,30,'fort')
+        self.assertEqual(room['homes'][7]['building']['kind'],'forge')
+        self.assertEqual(room['homes'][6]['resident']['actor'],20)
+
+    async def test_local_contract_splits_francs_into_wallets_and_town_budget(self):
+        from arena_guild_rules import CONTRACTS
+        self.create_town(q=1,r=1)
+        with self.db.connection:
+            self.db.connection.execute("INSERT INTO city_guilds VALUES('fort','Доска',1)")
+        await self.town_action(20,'city_home',town='fort',plot=1)
+        run=await self.db.guild_create(-100,30,'f_hunt','guest-test-hunt',city='fort')
+        run=await self.db.guild_action(run['id'],20,'join',run['revision'])
+        run=await self.db.guild_action(run['id'],30,'start',run['revision'])
+        with self.db.connection:
+            row=self.db._guild_row_locked(run['id'])
+            self.assertEqual(row['data']['city_tax_rates'],{'30':50,'20':5})
+            self.db._guild_settle_locked(row,True,'Тест выплаты')
+            self.db._guild_settle_locked(row,True,'Повтор')
+        gross=CONTRACTS['f_hunt']['reward']
+        self.assertEqual(row['data']['results']['30']['francs'],gross//2)
+        self.assertEqual(row['data']['results']['20']['francs'],gross-gross*5//100)
+        self.assertEqual(self.db.connection.execute("SELECT balance FROM kingdom_budgets WHERE town='fort'").fetchone()[0],
+                         gross-gross//2+gross*5//100)
+
+    async def test_invasion_penalty_is_once_and_raid_rank_matches_region(self):
+        import arena_city_invasions as raid
+        self.create_town()
+        with self.db.connection:
+            rich=self.db._kingdom_row_locked('fort')
+            rich['data']['resources']={'food':1000,'wood':1000,'stone':1000}
+            self.db._kingdom_save_locked(rich)
+            self.db.connection.execute("INSERT OR REPLACE INTO kingdom_budgets(town,balance) VALUES('fort',1000)")
+            for q in (10,11,13,14):self.db.connection.execute("INSERT INTO kingdom_tiles VALUES(-100,?,8,'fort')",(q,))
+            self.db.connection.execute("INSERT INTO city_invasions(town,next_check,state,deadline) VALUES('fort',2000,'warning',1000)")
+            occupied=raid.state(self.db,rich,1000)
+            self.assertEqual((occupied['rank'],occupied['monsters'],occupied['state']),('S',3,'occupied'))
+            again=raid.state(self.db,rich,1001)
+            self.assertEqual(again['loss'],occupied['loss'])
+            self.assertEqual(self.db.connection.execute("SELECT balance FROM kingdom_budgets WHERE town='fort'").fetchone()[0],1000-occupied['loss']['francs'])
+            self.assertEqual(rich['data']['resources']['food'],1000-occupied['loss']['resources']['food'])
+            low=dict(rich,id='none',q=1,r=2)
+            self.assertIn(raid.difficulty(self.db,low)['rank'],'FE')
 
     async def test_contract_uses_fixed_enemy_snapshot_and_escape_has_no_xp(self):
         await self.guard_action(10,'guard_buy')

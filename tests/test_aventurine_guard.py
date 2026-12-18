@@ -124,8 +124,15 @@ class AventurineGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.connection.execute('SELECT count(*) FROM slave_guards').fetchone()[0],0)
         with self.assertRaisesRegex(ValueError,'не твой'):
             await guards.action(db,chat,10,dict(action='guard_assign',nonce='fake-owner',guard=personal['id'],worker=20))
-        await guards.action(db,chat,aven.OWNER_ID,dict(action='guard_assign',nonce='personal-guard',guard=personal['id'],worker=20))
         self.assertEqual(guards.occupied_slots(db,chat,aven.OWNER_ID),0)
+        self.assertEqual(guards.public(db,chat,20)['escape']['guard']['name'],aven.NAME)
+        with db.connection:
+            db.connection.execute('INSERT INTO ownership(chat_id,slave_id,owner_id,acquired_at) VALUES(?,?,?,1)',(chat,10,aven.OWNER_ID))
+            db.connection.execute('INSERT INTO slave_guard_attempts(chat,worker,next,losses,attempted_at) VALUES(?,?,0,2,0)',(chat,20))
+        await guards.action(db,chat,aven.OWNER_ID,dict(action='guard_assign',nonce='pin-guard',guard=personal['id'],worker=10))
+        self.assertEqual(guards.public(db,chat,20)['escape']['guard']['name'],'Дежурный')
+        self.assertEqual(guards.public(db,chat,10)['escape']['guard']['name'],aven.NAME)
+        await guards.action(db,chat,aven.OWNER_ID,dict(action='guard_assign',nonce='auto-guard',guard=personal['id'],worker=None))
         self.assertEqual(guards.public(db,chat,20)['escape']['guard']['name'],aven.NAME)
         self.assertNotIn(aven.LOADED,(await db.get_fighter_catalog())[1])
         await db.arena_combat_settings(20,enabled=False)

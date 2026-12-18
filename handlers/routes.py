@@ -1337,7 +1337,7 @@ def create_router(
     checkers_render_lock = asyncio.Lock()
     last_challenge_edit_at = 0.0
 
-    def slave_menu_keyboard(*, arena_on: bool, slavery_on: bool, has_owner: bool) -> InlineKeyboardMarkup:
+    def slave_menu_keyboard(chat_id: int, *, arena_on: bool, slavery_on: bool, has_owner: bool) -> InlineKeyboardMarkup:
         rows = []
         destinations = []
         if arena_on:
@@ -1351,7 +1351,9 @@ def create_router(
             economy.append(InlineKeyboardButton(text="⚒️ Хозяйство", callback_data="sm:estate"))
         rows.append(economy)
         if has_owner:
-            rows.append([InlineKeyboardButton(text="🔓 Условия выкупа", callback_data="sm:buyout")])
+            rows.insert(0,[InlineKeyboardButton(text="🔓 Побег и выкуп",
+                url=arena_link(arena_username,f"holdings_{chat_id}")) if arena_username
+                else InlineKeyboardButton(text="🔓 Условия выкупа",callback_data="sm:buyout")])
         rows.append([
             InlineKeyboardButton(text="💬 Сменить чат", callback_data="sm:chats"),
             InlineKeyboardButton(text="⋯ Ещё", callback_data="sm:more"),
@@ -1781,7 +1783,7 @@ def create_router(
         )
         body = f"<b>Главное меню</b>\n💰 Баланс: <b>{francs} ₣</b>"
         if not slavery_on:
-            return body, slave_menu_keyboard(arena_on=arena_on, slavery_on=False, has_owner=False)
+            return body, slave_menu_keyboard(chat_id, arena_on=arena_on, slavery_on=False, has_owner=False)
         counts, owners = await asyncio.gather(
             database.owned_worker_counts(chat_id,user_id),
             database.list_owners_globally(user_id),
@@ -1805,7 +1807,7 @@ def create_router(
             body += f"\n{'Владелец' if len(owners) == 1 else 'Владельцы'}: {owner_names}"
             if len(owners) > 3:
                 body += f" и ещё {len(owners) - 3}"
-        return body, slave_menu_keyboard(arena_on=arena_on, slavery_on=True, has_owner=bool(owners))
+        return body, slave_menu_keyboard(chat_id, arena_on=arena_on, slavery_on=True, has_owner=bool(owners))
 
     def slave_menu_estate() -> tuple[str, InlineKeyboardMarkup]:
         return "<b>⚒️ Хозяйство</b>\nСписок рабов, приоритет передачи, предприятия и смены.", InlineKeyboardMarkup(inline_keyboard=[
@@ -2099,8 +2101,8 @@ def create_router(
             return "<b>🔓 Выкуп</b>\nТы свободен.", slave_menu_back_keyboard()
         if arena_username:
             return ('<b>🔓 Выкуп из рабства</b>\n'
-                    'В разделе «Владения → Рабы → Стражи» видны условия побега и цена выкупа, если владелец её назначил.\n'
-                    'Для выкупа у NPC открой «Владения → Торговец».',
+                    'Условия побега и цена выкупа теперь на первом экране Владений.\n'
+                    'Выкуп доступен, если его назначил владелец; у NPC цена определяется торговцем.',
                     InlineKeyboardMarkup(inline_keyboard=[
                         [InlineKeyboardButton(text='Открыть владения',url=arena_link(arena_username,f'holdings_{chat_id}'))],
                         [InlineKeyboardButton(text='← Меню',callback_data='sm:home')]]))

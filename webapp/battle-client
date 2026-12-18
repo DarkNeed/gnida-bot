@@ -1366,6 +1366,7 @@ async function openKingdom(selectedChat=null){
   current=null;raidCurrent=null;mirrorRun=null;token='';page='kingdom';audio.scene('menu');
   await window.KingdomApp.open({app,chat:selectedChat,toast,initData:tg?.initData||'',
     onGuild:async(id,run,city)=>openGuild(id,run,false,false,city),
+    onEquipment:async id=>openEquipment(id,()=>openKingdom(id)),
     onRaid:async id=>{try{raidScreen(await api('/api/raid/'+id));}catch(error){toast(error.message);await openKingdom(selectedChat);}},
     onArena:async id=>{if(id){chat=id;page='personal';await openMenu();}}});
 }

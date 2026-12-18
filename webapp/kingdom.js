@@ -56,7 +56,7 @@
   let reportId='',reportCursor=0,playing=false,replayTimer;
   let renderedTownId=null,cameraFocus=true,pan=null,ignoreMapClickUntil=0,interior=null,cityTile='plaza';
   let drawnMap=null,polling=false;
-  let inspecting=false,founding=false;
+  let inspecting=false,founding=false,casinoRoll=null;
   let savedNames=true;try{savedNames=window.localStorage?.getItem('gnida_kingdom_map_names')!=='off';}catch{}
   const mapLayers={sites:true,camps:true,events:true,names:savedNames};
   const groups={map:['map','camps'],town:['town','buildings','specials','budget','lands'],military:['military','army','campaigns','wars'],government:['government','council','events','journal']};
@@ -70,6 +70,9 @@
   const selectedTown=()=>view?.towns.find(t=>t.id===selectedTile()?.town);
   const currentReport=()=>{const reports=(own()?.military.reports||[]).filter(r=>tab!=='wars'||r.kind==='siege');return reports.find(r=>r.id===reportId)||reports.at(-1);};
   const remaining=t=>duration(Math.max(0,t-(view?.now||Date.now()/1000)));
+  const moveReadyAt=()=>view.home?.move_ready_at||0;
+  const moveLocked=()=>moveReadyAt()>(view.now||Date.now()/1000);
+  const moveTime=()=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(moveReadyAt()*1000))+' МСК';
   async function api(path,body){
    const response=await fetch(path,{method:body?'POST':'GET',signal:controller.signal,
     headers:{'X-Telegram-Init-Data':init,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
@@ -85,7 +88,7 @@
     const home=view.home,place=home?.town==='starter'?view.starter_city:view.towns.find(s=>s.id===home?.town);
     if(interior)return '';
     return '<section class="k-panel k-resident"><div><span class="k-kicker">ЖИЗНЬ ПОСЕЛЕНЦА</span><h2>'+esc(place?.name||'Где поселиться?')+'</h2><p>'+
-     (place?'Дом №'+home.plot+' · облик дома можно поменять внутри поселения.':'Выбери поселение и займи свободный дом. У тебя может быть один дом в каждом чате.')+'</p></div><div class="k-resident-actions">'+
+     (place?'Дом №'+home.plot+' · '+(moveLocked()?'следующий переезд: '+esc(moveTime()):'облик дома можно поменять внутри поселения.'):'Выбери поселение и займи свободный дом. У тебя может быть один дом в каждом чате.')+'</p></div><div class="k-resident-actions">'+
      (place?btn('Мой дом','cityhome:'+place.id,busy,'k-primary'):view.starter_city?btn('В стартовый город','city:starter',busy,'k-primary'):'')+
      (place&&view.city_guilds?.[place.id]?btn('Местная гильдия','cityboard:'+place.id,busy,'k-secondary'):'')+
      btn(founding?'Закрыть основание':'Хочу основать поселение','founding',false,'k-quiet')+'</div>'+(founding?foundingRequirements():'')+'</section>';
@@ -257,32 +260,44 @@
    const atlas=window.KingdomAtlas;
    const tiles=[{key:'plaza',label:'Площадь',mark:'Площадь',art:'plaza'},
     {key:'guild',label:board?.name||'Земля под гильдию',mark:'Гильдия',art:board?'guild':'vacant'},
-    ...homes.map(h=>({key:String(h.plot),label:'Дом №'+h.plot+' · '+(h.resident?.name||'Свободен'),mark:String(h.plot),art:h.resident?houseArt(h.resident.style):'vacant',home:h}))];
+    ...homes.map(h=>({key:String(h.plot),label:h.building?.name||'Дом №'+h.plot+' · '+(h.resident?.name||'Свободен'),
+     mark:h.building?.name||String(h.plot),art:h.building?.art||(h.resident?houseArt(h.resident.style):'vacant'),home:h}))];
    const layout=atlas.cityLayout(tiles.length),{width,height,centers}=layout;
    return '<div class="k-city-viewport"><div class="k-city-map" role="group" aria-label="Карта поселения" style="--city-ratio:'+width+'/'+height+';--city-cell-w:'+6000/width+'%;--city-cell-h:'+6900/height+'%;--city-min:'+Math.round(width*.73)+'px">'+atlas.cityGround(layout)+tiles.map((tile,i)=>{
     const [x,y]=centers[i],xy='--x:'+(100*x/width).toFixed(2)+'%;--y:'+(100*y/height).toFixed(2)+'%';
     const sprite='<span class="k-city-sprite">'+atlas.citySprite(tile.art)+'</span>';
-    return '<button type="button" class="k-city-cell '+(tile.home?.own?'self':tile.home&&!tile.home.resident?'vacant':'')+'" data-k="cityfocus:'+tile.key+'" aria-label="'+esc(tile.label)+'" aria-pressed="'+(cityTile===tile.key)+'" style="'+xy+'">'+sprite+'<span class="k-city-label">'+tile.mark+'</span></button>';
+    return '<button type="button" class="k-city-cell '+(tile.home?.own?'self':tile.home&&!tile.home.resident&&!tile.home.building?'vacant':'')+'" data-k="cityfocus:'+tile.key+'" aria-label="'+esc(tile.label)+'" aria-pressed="'+(cityTile===tile.key)+'" style="'+xy+'">'+sprite+'<span class="k-city-label">'+esc(tile.mark)+'</span></button>';
    }).join('')+'</div></div>';
   }
   function cityScreen(){
    if(!interior)return map();
-   const {id,name,homes,neutral,own:mine,invasion,housing}=interior,board=view.city_guilds?.[id],cost=view.city_guild_costs?.[board?.level||0];
+   const {id,name,homes,neutral,own:mine,invasion,housing,residence,rent,building_options}=interior,board=view.city_guilds?.[id],cost=view.city_guild_costs?.[board?.level||0];
    const town=view.towns.find(t=>t.id===id),home=homes.find(h=>String(h.plot)===cityTile);
    const ownHome=homes.find(h=>h.own),expand=housing?.expansion_cost;
-   return '<section class="k-panel k-city"><div class="k-section-heading"><span class="k-kicker">'+(neutral?'НЕЙТРАЛЬНЫЙ ГОРОД':esc(town?.stage_name||'Поселение'))+'</span><h2>'+esc(name)+'</h2><p>Жилых участков: '+homes.length+' · свободно: '+homes.filter(h=>!h.resident).length+'</p>'+
+   const vacant=homes.filter(h=>!h.resident&&!h.building).length,loss=invasion?.loss;
+   return '<section class="k-panel k-city"><div class="k-section-heading"><span class="k-kicker">'+(neutral?'НЕЙТРАЛЬНЫЙ ГОРОД':esc(town?.stage_name||'Поселение'))+'</span><h2>'+esc(name)+'</h2><p>Участков: '+homes.length+' · свободно: '+vacant+(town?' · земель на атласе: '+town.tiles.length:'')+'</p>'+
+    '<p>'+(rent?'Проживание: '+number(rent)+' ₣/сутки в казну.':'Проживание бесплатно.')+(residence?.rent_due?' Сегодняшний налог не уплачен: действуют условия гостя.':'')+'</p>'+
     btn('← Атлас','cityback',false,'k-quiet')+(ownHome?btn('Мой дом №'+ownHome.plot,'cityfocus:'+ownHome.plot,busy,'k-secondary'):'')+
     (board?btn('Гильдия','cityboard:'+id,busy||board.occupied,'k-secondary'):'')+
     (mine?btn('Облик поселения','tab:lands',false,'k-quiet')+(expand?btn('Расширить кварталы · '+number(expand)+' ₣','cityexpand',busy||municipal()<expand,'k-primary'):'<p class="k-muted">Жилые кварталы достигли предела этого этапа.</p>'):'')+'</div>'
-    +(invasion&&invasion.state!=='quiet'?'<aside class="k-note"><b>'+(invasion.state==='occupied'?'Поселение оккупировано. Доска закрыта.':'Готовится набег · '+remaining(invasion.deadline))+'</b><p>Защитить поселение может любой участник чата. Дома и имущество не теряются.</p>'+btn('Выступить против монстров','citydefend',busy||!!invasion.battle,'k-primary')+'</aside>':'')
+    +(invasion&&invasion.state!=='quiet'?'<aside class="k-note"><b>'+(invasion.state==='occupied'?'Поселение оккупировано. Доска закрыта.':'Готовится набег · '+remaining(invasion.deadline))+'</b><p>Ранг '+esc(invasion.rank||'—')+' · противников: '+(invasion.monsters||1)+'. Защитить поселение может любой участник чата.</p>'+
+     (loss?.resources?'<p>Потери: '+number(loss.francs)+' ₣ из казны, '+Object.entries(loss.resources).map(([k,v])=>v+' '+resourceUnits[k]).join(', ')+' · порядок −'+loss.order+'. Дома сохраняются.</p>':'<p>Если истечёт срок, город потеряет часть казны, припасов и порядка.</p>')+
+     btn('Выступить против монстров','citydefend',busy||!!invasion.battle,'k-primary')+'</aside>':'')
     +'<div class="k-city-layout">'+cityMap(homes,board)+'<div class="k-city-grid" aria-live="polite">'
     +(cityTile==='guild'?'<article class="k-city-square">'+icon('ruin')+'<strong>'+esc(board?.name||'Земля под гильдию')+'</strong>'
     +(board?btn('Открыть доску','cityboard:'+id,busy||board.occupied,'k-quiet'):'')+(mine&&cost?btn((board?'Расширить доску':'Построить гильдию')+' · '+number(cost)+' ₣','cityguild',busy||municipal()<cost,'k-quiet'):'')
     +(mine&&board?'<input id="k-city-guild-name" aria-label="Название гильдии" maxlength="36" value="'+esc(board.name)+'">'+btn('Переименовать','cityguildname',busy,'k-quiet'):'')+'</article>'
-    :home?'<article class="k-city-home k-home-'+esc(home.resident?.style||'wood')+(home.own?' self':'')+'">'+icon('hall')+'<strong>'+esc(home.resident?.name||'Свободный участок')+'</strong><small>Дом №'+home.plot+'</small>'
+    :home?.building?'<article class="k-city-square">'+icon('hall')+'<strong>'+esc(home.building.name)+'</strong><p>'+esc(home.building.text)+'</p>'+
+     (home.building.kind==='forge'?btn('К снаряжению','cityforge',busy,'k-secondary'):
+      home.building.kind==='casino'?btn('Бросить кости','citydice',false,'k-secondary')+(casinoRoll?'<p role="status">Выпало: '+casinoRoll.join(' + ')+'</p>':''):
+      board?btn('Местные заказы','cityboard:'+id,busy||board.occupied,'k-secondary'):'<p>Гильдия пока не построена.</p>')+'</article>'
+    :home?'<article class="k-city-home k-home-'+esc(home.resident?.style||'wood')+(home.own?' self':'')+'">'+icon('hall')+'<strong>'+esc(home.resident?.name||'Свободный участок')+'</strong><small>Участок №'+home.plot+'</small>'
       +(home.own?'<label>Облик дома <select id="k-home-style">'+options({wood:'Дерево',stone:'Камень',blue:'Синяя крыша'},home.resident.style)+'</select></label>'+btn('Сохранить','homestyle',busy,'k-quiet'):
-         !home.resident?btn('Поселиться','homeplot:'+home.plot,busy,'k-quiet'):'')+'</article>'
-    :'<article class="k-city-square">'+icon('hall')+'<strong>Площадь</strong><small>Свободные дома: '+homes.filter(h=>!h.resident).length+'</small><small>Выбери участок на карте, чтобы посмотреть дом или открыть гильдию.</small></article>')+'</div></div></section>';
+         !home.resident?btn(view.home?'Переехать':'Поселиться','homeplot:'+home.plot,busy||moveLocked(),'k-quiet')+
+          (moveLocked()?'<small>Следующий переезд: '+esc(moveTime())+'</small>':''):'')+
+      (mine&&!home.resident?Object.entries(building_options||{}).filter(([kind])=>!homes.some(h=>h.building?.kind===kind)).map(([kind,b])=>
+       btn(esc(b.name)+' · '+number(b.price)+' ₣','cityplotbuild:'+kind,busy||municipal()<b.price,'k-secondary')).join(''):'')+'</article>'
+    :'<article class="k-city-square">'+icon('hall')+'<strong>Площадь</strong><small>Свободные участки: '+vacant+'</small><small>Выбери участок на карте, чтобы посмотреть дом или открыть гильдию.</small></article>')+'</div></div></section>';
   }
   async function loadCity(id){interior=await api('/api/kingdom/interior/'+encodeURIComponent(id)+'?chat='+chat);}
   function focusMap(box){
@@ -423,8 +438,19 @@
    if(cmd==='founding'&&!t){founding=!founding;if(founding){const land=view.tiles.find(p=>p.can_found);if(land){selected={q:land.q,r:land.r};inspecting=true;cameraFocus=true;}}render();return;}
    if(cmd==='regionfocus'){const p=arg==='starter'?view.starter_city:view.regions.find(a=>a.id===arg);if(p){interior=null;tab='map';selected={q:p.q,r:p.r};inspecting=true;cameraFocus=true;render();}return;}
    if(cmd==='cityboard'){controller.abort();await context.onGuild?.(chat,'',arg);return;}
+   if(cmd==='cityforge'&&interior?.homes.some(h=>String(h.plot)===cityTile&&h.building?.kind==='forge')){
+    controller.abort();await context.onEquipment?.(chat);return;
+   }
+   if(cmd==='citydice'&&interior?.homes.some(h=>String(h.plot)===cityTile&&h.building?.kind==='casino')){
+    casinoRoll=Array.from(crypto.getRandomValues(new Uint8Array(2)),n=>n%6+1);render();return;
+   }
+   if(cmd==='cityplotbuild'&&t&&interior?.id===t.id){
+    const b=interior.building_options?.[arg];
+    if(b)ask('city_plot_build',{plot:Number(cityTile),kind:arg},'Построить: '+b.name+'?','<p>Из казны: '+number(b.price)+' ₣. Постройка займёт выбранный свободный участок.</p>');return;
+   }
    if(cmd==='citydefend'&&interior){ask('city_defend',{town:interior.id},'Начать защиту?','<p>Обычный бой на арене. Победа снимет угрозу, наград арены нет.</p>',null);return;}
-   if(cmd==='homeplot'&&interior){ask('city_home',{town:interior.id,plot:Number(arg)},'Поселиться в доме №'+arg+'?','<p>В этом чате у тебя будет один дом. При переезде прежний освобождается.</p>',null);return;}
+   if(cmd==='homeplot'&&interior&&!moveLocked()){ask('city_home',{town:interior.id,plot:Number(arg)},(view.home?'Переехать в дом №':'Поселиться в доме №')+arg+'?','<p>Прежний дом освободится. Следующий переезд — через 24 часа.'+
+    (interior.rent?' Плата за проживание: '+number(interior.rent)+' ₣ в сутки из кошелька чата, не чаще одного раза за день. При нехватке средств дом сохраняется, но до оплаты действуют условия гостя.':'')+'</p>',null);return;}
    if(cmd==='homestyle'&&interior){ask('city_home_style',{town:interior.id,style:app.querySelector('#k-home-style').value},'Сохранить облик?','<p>Внешний вид не меняет налоги и доход.</p>',null);return;}
    if(cmd==='cityguild'){ask('city_guild_build',{},'Развивать городскую гильдию?','<p>Списываются средства городской казны. Доска будет действовать только в этом поселении.</p>');return;}
    if(cmd==='cityexpand'&&t&&interior?.id===t.id&&interior.housing?.expansion_cost){ask('city_expand',{},'Расширить жилые кварталы?','<p>Из городской казны спишется '+number(interior.housing.expansion_cost)+' ₣. Откроются два новых участка. Существующие дома останутся на своих местах.</p>');return;}

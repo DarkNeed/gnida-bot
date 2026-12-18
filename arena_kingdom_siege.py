@@ -240,6 +240,21 @@ class KingdomSiegeMixin:
             with self.connection:
                 for row in self.connection.execute("SELECT DISTINCT chat FROM kingdom_sieges WHERE status IN ('notice','warning','battle')").fetchall():
                     self._kingdom_siege_advance_locked(row['chat'])
+                from arena_kingdom import kingdom_now
+                from arena_raid import raid_day
+                import arena_city_guilds as cities
+                import arena_city_invasions as invasions
+                now=kingdom_now()
+                if now<getattr(self,'_city_maintenance_next',0):
+                    return
+                cities.collect_rent(self,raid_day(now))
+                due=self.connection.execute('''SELECT t.id,t.chat FROM kingdom_towns t LEFT JOIN city_invasions i ON i.town=t.id
+                    WHERE i.town IS NULL OR (i.state='quiet' AND i.next_check<=?) OR (i.state='warning' AND i.deadline<=?)''',
+                    (now,now)).fetchall()
+                for row in due:
+                    if self._feature_enabled_locked(row['chat'],'arena'):
+                        invasions.state(self,self._kingdom_row_locked(row['id']),now)
+                self._city_maintenance_next=now+60
 
     async def kingdom_siege_notices(self):
         async with self._lock:

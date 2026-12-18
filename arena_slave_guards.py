@@ -105,6 +105,24 @@ def guard_for(db, row):
         (row['chat_id'],row['owner_id'],row['slave_id'],row['acquired_at'])).fetchone()
 
 
+def escape_guard(db, row, attempt):
+    assigned=guard_for(db,row)
+    personal=personal_guard(row['chat_id'],row['owner_id'])
+    if assigned:
+        if personal and assigned['id']==personal['id']:
+            return assigned
+        # Two losses still ease ordinary guard battles, but not the personal boss.
+        return assigned if not attempt or attempt['losses']<2 else None
+    if personal:
+        pinned=db.connection.execute('''SELECT 1 FROM slave_guards g JOIN ownership o
+            ON o.chat_id=g.chat AND o.owner_id=g.owner AND o.slave_id=g.worker AND o.acquired_at=g.acquired
+            WHERE g.id=? AND g.chat=? AND g.owner=?''',
+            (personal['id'],row['chat_id'],row['owner_id'])).fetchone()
+        if not pinned:
+            return personal
+    return None
+
+
 def ransom_for(db, row):
     return db.connection.execute('SELECT price FROM slave_guard_ransoms WHERE chat=? AND worker=? AND owner=? AND acquired=?',
         (row['chat_id'],row['slave_id'],row['owner_id'],row['acquired_at'])).fetchone()
@@ -135,7 +153,7 @@ def public(db, chat, actor):
     attempt=db.connection.execute('SELECT * FROM slave_guard_attempts WHERE chat=? AND worker=?',(chat,actor)).fetchone()
     escape=None
     if owned and not db._npc_reserved_locked(chat,actor):
-        guard=guard_for(db,owned) if not attempt or attempt['losses']<2 else None
+        guard=escape_guard(db,owned,attempt)
         ransom=ransom_for(db,owned)
         escape=dict(guard=card(guard) if guard else dict(name='Дежурный',level=5),next=attempt['next'] if attempt else 0,
                     stat_factor=ESCAPE_STAT_FACTOR,cooldown_seconds=COOLDOWN,
@@ -205,7 +223,7 @@ def _escape(db, chat, actor):
     now=int(time.time())
     attempt=db.connection.execute('SELECT * FROM slave_guard_attempts WHERE chat=? AND worker=?',(chat,actor)).fetchone()
     if attempt and attempt['next']>now:raise ValueError('Бой со стражем доступен один раз за 24 часа.')
-    assigned=guard_for(db,owned) if not attempt or attempt['losses']<2 else None
+    assigned=escape_guard(db,owned,attempt)
     enemy=json.loads(assigned['source']) if assigned else enemy_source(5,enabled_classes={'warrior'})
     db._arena_require_choice_locked(chat,actor,True)
     slot=db._character_active_locked(actor)
