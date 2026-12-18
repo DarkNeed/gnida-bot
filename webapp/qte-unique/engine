@@ -131,6 +131,8 @@
     result.forEach((e,i)=>e.strike=Math.min(p.strikes-1,Math.floor(i*p.strikes/result.length)));return result;
   }
   function family(skill){
+    const guard={aven_fountain:'casino_cards',aven_stakes:'casino_dice',aven_invest:'casino_slots',aven_roulette:'casino_roulette',aven_loaded:'casino_jackpot',aven_collect:'casino_dice'};
+    if((skill.base_id||'').startsWith('aven_'))return guard[skill.base_id]||'casino_cards';
     const cult={cult_sign:'edict',cult_voice:'void',cult_rite:'death',cult_depths:'beast',arch_cultist_cthulhu:'beast',arch_cultist_yog:'portal',arch_cultist_hastur:'script',cult_yellow:'mirror',cult_roots:'beast'};
     if(Object.hasOwn(cult,skill.base_id))return cult[skill.base_id];
     if(['mimic_claw','mimic_shards','mimic_gaze'].includes(skill.base_id))return {mimic_claw:'slash',mimic_shards:'stars',mimic_gaze:'mirror'}[skill.base_id];
@@ -205,7 +207,7 @@
       cult_roots:['#b7c290','Корни идут за тобой. Опасны и шипы, и выросшие стволы.'],
     })[skill.base_id]:null;
     return {id,seed,kind,title:nazarick||chest||cult?skill.name:basic?'Простой удар':entry[0],color:chest?'#daaab1':nazarick?NZ.colors[nazarick.who]:cult?.[0]||entry[1],hint:chest?(skill.description||'Уходи от зубов и языка; монеты могут вернуться обратно.'):nazarick?(skill.description||'Следи за контурами предупреждений. Тяжёлые снаряды опаснее мелких.'):basic?'Три коротких замаха без ударных волн. Выйди из небольшого отмеченного круга.':cult?.[1]||entry[2],style:entry[3],skill,basic,
-      strikes:clamp(skill.strikes||1,1,6),kit:(skill.base_id||'').startsWith('kit_'),
+      strikes:clamp(skill.strikes||1,1,skill.base_id==='aven_loaded'?7:6),kit:(skill.base_id||'').startsWith('kit_'),
       moon:skill.base_id==='arch_hunter_moon',hunterShot:skill.base_id==='hunter_shot',casinoJackpot:(skill.name||'').startsWith('777'),chaplain,phase:r()*TAU,polarity:r()<.5?-1:1,
       speed:.94+r()*.18,spread:.78+r()*.34,interval:.8+r()*.4,drift:r()>.6,
       attackHint:kind==='casino_cards'?'Брось карту в золотое окно кассы. Пунктир показывает место приземления. Одна карта — одна попытка.':kind==='casino_roulette'?'Останови шарик в золотом секторе рулетки. Одна ставка, без повторного запуска.':['casino_slots','casino_jackpot'].includes(kind)?'Останови каждый барабан на семёрке: по одному нажатию на барабан. Время семёрки зависит от точности.':kind==='casino_dice'?'Брось кубик в золотой лоток. Призрачная кость показывает место приземления; промах перебросить нельзя.':'Секунда подготовки и короткий сигнал перед ударом. Одно нажатие на каждый удар: неточное нажатие засчитывается как промах без повторной попытки.'};
@@ -320,7 +322,7 @@
   }
   function defense(p,stats,seed=1,options={}){
     const d=defenseDifficulty(p,stats),r=rng(seed^p.seed);
-    let count=p.kind==='casino_jackpot'?6:p.kind==='casino_dice'?4:p.skill.base_id==='chaplain_p4_1'?4:p.basic?3:p.kind==='tiger'?12:p.kind==='train'?6:Math.max(p.strikes,4+(p.seed%3)+(d.intensity>.75?1:d.intensity<.25?-1:0)+(p.skill.class_id==='thumb'?1:0));
+    let count=p.kind==='casino_jackpot'?Math.max(6,p.strikes):p.kind==='casino_dice'?4:p.skill.base_id==='chaplain_p4_1'?4:p.basic?3:p.kind==='tiger'?12:p.kind==='train'?6:Math.max(p.strikes,4+(p.seed%3)+(d.intensity>.75?1:d.intensity<.25?-1:0)+(p.skill.class_id==='thumb'?1:0));
     const staticOnly=p.skill.base_id!=='mother_joke'&&['slash','thrust','grapple','hack','script','edict','holy','lightning','portal','coins','tiger'].includes(p.kind);
     let span=(p.basic?4.8:staticOnly?5.1:p.kind==='fire'?4.3:p.kind==='impact'?4:3.5)*(.94+(p.interval-.8)*.15)*(p.kit?.96:1)*(p.basic?1:1-.08*d.intensity);
     if(NZ)[count,span]=NZ.schedule(p,count,span);
@@ -530,7 +532,7 @@
       if(vertical)beam(gap,0,gap,H,9,.32,.14);else beam(0,gap,W,gap,9,.32,.14);
       const bx=odd?32:688,by=i%3?48:272,a=Math.atan2(y-by,x-bx);
       for(const j of [-1,0,1]){const theta=a+j*.17;bullet(bx,by,Math.cos(theta)*d.speed,Math.sin(theta)*d.speed,6,.49,{motif:'casino_coin',weight:j===0?.25:.10,tier:j===0?'normal':'minor'});}
-      if(i===5)add({type:'ring',x,y,r:22,speed:290,gap:angle,gapWidth:1.6,thickness:10,motif:'casino_jackpot',weight:.8,tier:'critical'},.50,1.0);
+      if(i===s.events.length-1)add({type:'ring',x,y,r:22,speed:290,gap:angle,gapWidth:1.6,thickness:10,motif:'casino_jackpot',weight:.8,tier:'critical'},.50,1.0);
     }else if(p.chaplain>=2){
       const phase=p.chaplain,move=Number(id.split('_').at(-1)),old=[...(s.history||[])].reverse().find(v=>v.t<=s.time-.6)||{x,y};
       const hand=(theta,length,turn,delay=0,duration=.36)=>add(line(600,155,600+Math.cos(theta)*length,155+Math.sin(theta)*length,8*d.beamScale,{motif:'clock_hand',clockTurn:turn}),delay,duration);

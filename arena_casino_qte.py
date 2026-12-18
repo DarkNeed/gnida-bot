@@ -52,7 +52,7 @@ def prepare(s,e,add,beam,circle,bullet):
             angle=a+j*.17
             bullet(bx,by,math.cos(angle)*d['speed'],math.sin(angle)*d['speed'],6,.49,
                    motif='casino_coin',weight=.25 if j==0 else .10,tier='normal' if j==0 else 'minor')
-        if i==5:
+        if i==len(s['events'])-1:
             add(dict(type='ring',x=x,y=y,r=22,speed=290,gap=e['angle'],gapWidth=1.6,
                      thickness=10,motif='casino_jackpot',weight=.8,tier='critical'),.50,1.0)
 

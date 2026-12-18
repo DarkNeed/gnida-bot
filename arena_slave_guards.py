@@ -7,7 +7,8 @@ CONTRACT = 'guard_contract'
 PRICE = 150
 SLOTS = (3, 5, 7)
 UPGRADES = (1200, 3000)
-COOLDOWN = 8 * 3600
+COOLDOWN = 24 * 3600
+ESCAPE_STAT_FACTOR = .5
 
 
 def connect(db):
@@ -22,7 +23,7 @@ def connect(db):
         CREATE INDEX IF NOT EXISTS slave_guards_owner ON slave_guards(chat,owner);
         CREATE TABLE IF NOT EXISTS slave_guard_attempts(
             chat INTEGER NOT NULL, worker INTEGER NOT NULL, next INTEGER NOT NULL,
-            losses INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat,worker));
+            losses INTEGER NOT NULL DEFAULT 0, attempted_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat,worker));
         CREATE TABLE IF NOT EXISTS slave_guard_requests(
             chat INTEGER NOT NULL, actor INTEGER NOT NULL, nonce TEXT NOT NULL, body TEXT NOT NULL,
             result TEXT NOT NULL, PRIMARY KEY(chat,actor,nonce));
@@ -33,6 +34,26 @@ def connect(db):
             chat INTEGER NOT NULL, worker INTEGER NOT NULL, until INTEGER NOT NULL,
             PRIMARY KEY(chat,worker));
     """)
+    # Migrate the former eight-hour cooldown exactly once, including attempts
+    # already past the old deadline but less than one day old.
+    if not any(row[1]=='attempted_at' for row in db.connection.execute('PRAGMA table_info(slave_guard_attempts)')):
+        with db.connection:
+            db.connection.execute('SAVEPOINT guard_cooldown_upgrade')
+            db.connection.execute('ALTER TABLE slave_guard_attempts ADD COLUMN attempted_at INTEGER NOT NULL DEFAULT 0')
+            db.connection.execute('UPDATE slave_guard_attempts SET attempted_at=MAX(0,next-?),next=next+? WHERE next>0',
+                                  (8*3600,COOLDOWN-8*3600))
+            db.connection.execute('RELEASE guard_cooldown_upgrade')
+
+
+def scale_escape_fighter(fighter):
+    """Apply to the new fight snapshot after gear; never to the saved profile."""
+    stats=fighter['stats']
+    fighter['stats']={key:round(value*ESCAPE_STAT_FACTOR,3) for key,value in stats.items()}
+    for key in ('max_hp','resource_max','resource_regen'):
+        fighter['stats'][key]=max(1 if key!='resource_regen' else 0,int(fighter['stats'][key]))
+    fighter['hp']=min(fighter['stats']['max_hp'],max(int(fighter['hp']>0),int(fighter['hp']*ESCAPE_STAT_FACTOR)))
+    fighter['resource']=min(fighter['stats']['resource_max'],int(fighter['resource']*ESCAPE_STAT_FACTOR))
+    fighter['escape_stat_factor']=ESCAPE_STAT_FACTOR
 
 
 def contract_chance(actor, enemy):
@@ -54,6 +75,20 @@ def profile(db, chat, user):
 
 def employees(db, chat, actor):
     return db.connection.execute('SELECT * FROM slave_guards WHERE chat=? AND owner=? ORDER BY rowid',(chat,actor)).fetchall()
+
+
+def personal_guard(chat, actor):
+    import arena_aventurine as aven
+    if actor != aven.OWNER_ID:
+        return None
+    return dict(id=f'personal-aventurine-{chat}', name=aven.NAME,
+                source=json.dumps(dict(class_id='mage',level=aven.LEVEL,slave_id=0,owner_id=0,loadout=[],passive_details=[],boss='aventurine')),
+                worker=None, acquired=None, owner=actor)
+
+
+def occupied_slots(db, chat, actor):
+    personal = personal_guard(chat, actor)
+    return sum(not personal or guard['id'] != personal['id'] for guard in employees(db,chat,actor))
 
 
 def ownership(db, chat, worker):
@@ -87,13 +122,15 @@ def ransom_range(db, row):
 
 def public(db, chat, actor):
     from arena_engine import FIGHTER_CLASSES
+    from arena_aventurine import CLASS, TITLE
     count, stage, capacity=profile(db,chat,actor)
     def card(r):
         source=json.loads(r['source']);worker=r['worker']
         own=ownership(db,chat,worker) if worker else None
         assigned=bool(own and own['owner_id']==r['owner'] and own['acquired_at']==r['acquired'])
-        return dict(id=r['id'],name=r['name'],level=source['level'],class_id=source['class_id'],
-            class_name=FIGHTER_CLASSES[source['class_id']].name,worker=worker if assigned else None)
+        personal=source.get('boss')=='aventurine'
+        return dict(id=r['id'],name=r['name'],level=source['level'],class_id=CLASS if personal else source['class_id'],
+            class_name=TITLE if personal else FIGHTER_CLASSES[source['class_id']].name,worker=worker if assigned else None,personal=personal)
     owned=ownership(db,chat,actor)
     attempt=db.connection.execute('SELECT * FROM slave_guard_attempts WHERE chat=? AND worker=?',(chat,actor)).fetchone()
     escape=None
@@ -101,10 +138,14 @@ def public(db, chat, actor):
         guard=guard_for(db,owned) if not attempt or attempt['losses']<2 else None
         ransom=ransom_for(db,owned)
         escape=dict(guard=card(guard) if guard else dict(name='Дежурный',level=5),next=attempt['next'] if attempt else 0,
+                    stat_factor=ESCAPE_STAT_FACTOR,cooldown_seconds=COOLDOWN,
                     ransom=ransom['price'] if ransom else None,owner=owned['owner_id'],acquired=owned['acquired_at'])
+    guards=employees(db,chat,actor)
+    personal=personal_guard(chat,actor)
+    if personal and not any(g['id']==personal['id'] for g in guards):guards.append(personal)
     return dict(contracts=count, capacity=capacity, price=PRICE,
                 upgrade=UPGRADES[stage] if stage<len(UPGRADES) else None,
-                guards=[card(g) for g in employees(db,chat,actor)],escape=escape)
+                guards=[card(g) for g in guards],escape=escape)
 
 
 def quote(db, chat, actor, data):
@@ -113,7 +154,7 @@ def quote(db, chat, actor, data):
     count, _, slots=profile(db,chat,actor)
     spent=bool(data.get('guard_contract_result'))
     return dict(quantity=count,chance=contract_chance(data['sides']['a'],data['sides']['b']),spent=spent,
-                slots=slots,used=len(employees(db,chat,actor)))
+                slots=slots,used=occupied_slots(db,chat,actor))
 
 
 def validate(db, row, actor, key, data, target):
@@ -145,7 +186,7 @@ def account_capture(db, row, state):
     if state['guard_contract_result']=='signed':
         source=state['guard_recruit']
         from arena_engine import FIGHTER_CLASSES
-        if len(employees(db,chat,user))>=profile(db,chat,user)[2]:raise ValueError('Все слоты стражей заняты.')
+        if occupied_slots(db,chat,user)>=profile(db,chat,user)[2]:raise ValueError('Все слоты стражей заняты.')
         db.connection.execute('INSERT INTO slave_guards(id,chat,owner,source,name) VALUES(?,?,?,?,?)',
             (row['token'],chat,user,json.dumps(source,ensure_ascii=False),FIGHTER_CLASSES[source['class_id']].name))
     state['guard_contract_accounted']=True
@@ -163,7 +204,7 @@ def _escape(db, chat, actor):
         raise ValueError('Сначала завершите текущий бой.')
     now=int(time.time())
     attempt=db.connection.execute('SELECT * FROM slave_guard_attempts WHERE chat=? AND worker=?',(chat,actor)).fetchone()
-    if attempt and attempt['next']>now:raise ValueError('Ещё рано для новой попытки побега.')
+    if attempt and attempt['next']>now:raise ValueError('Бой со стражем доступен один раз за 24 часа.')
     assigned=guard_for(db,owned) if not attempt or attempt['losses']<2 else None
     enemy=json.loads(assigned['source']) if assigned else enemy_source(5,enabled_classes={'warrior'})
     db._arena_require_choice_locked(chat,actor,True)
@@ -171,6 +212,11 @@ def _escape(db, chat, actor):
     source=db._arena_source_locked(chat,actor,actor,False,True)
     classes,skills=db._fighter_catalog_locked()
     state=create_battle_state(source,enemy,classes=classes,skills=skills,action_queue_version=True)
+    scale_escape_fighter(state['sides']['a'])
+    if enemy.get('boss')=='aventurine':
+        from arena_aventurine import prepare, battle_catalog
+        prepare(state['sides']['b'])
+        skills=battle_catalog(skills,state)
     state.update(guard_escape=dict(owner=owned['owner_id'],acquired=owned['acquired_at'],
                                   name=assigned['name'] if assigned else 'Дежурный'),
                  turn_timer_seconds=0,qte_modes={str(actor):db._qte_enabled_locked(actor)})
@@ -180,8 +226,9 @@ def _escape(db, chat, actor):
         a_control,b_accepted,status,state_json,floor,created_at,deadline,personal_solo,a_character_slot)
         VALUES(?,?,'wasteland',?,0,?,0,0,1,'active',?,1,?,0,1,?)''',
         (token,chat,actor,actor,json.dumps(state,ensure_ascii=False),now,slot))
-    db.connection.execute('''INSERT INTO slave_guard_attempts VALUES(?,?,?,0)
-        ON CONFLICT(chat,worker) DO UPDATE SET next=excluded.next''',(chat,actor,now+COOLDOWN))
+    db.connection.execute('''INSERT INTO slave_guard_attempts(chat,worker,next,losses,attempted_at) VALUES(?,?,?,0,?)
+        ON CONFLICT(chat,worker) DO UPDATE SET next=excluded.next,attempted_at=excluded.attempted_at''',
+                          (chat,actor,now+COOLDOWN,now))
     return dict(notice='Побег начат.', battle=token)
 
 
@@ -203,7 +250,7 @@ def release(db, own):
     db.connection.execute('DELETE FROM ownership WHERE chat_id=? AND slave_id=?',(chat,user))
     db.connection.execute('DELETE FROM business_workers WHERE chat_id=? AND owner_id=? AND worker_id=?',
                           (chat,owner,user))
-    db.connection.execute('DELETE FROM slave_guard_attempts WHERE chat=? AND worker=?',(chat,user))
+    db.connection.execute('UPDATE slave_guard_attempts SET losses=0 WHERE chat=? AND worker=?',(chat,user))
     db.connection.execute('DELETE FROM slave_guard_ransoms WHERE chat=? AND worker=?',(chat,user))
     db.connection.execute('''INSERT INTO slave_guard_grace VALUES(?,?,?)
         ON CONFLICT(chat,worker) DO UPDATE SET until=excluded.until''',(chat,user,int(time.time())+86400))
@@ -268,9 +315,12 @@ async def action(db, chat, actor, body):
             elif cmd in ('guard_assign','guard_release'):
                 ident=body.get('guard')
                 if not isinstance(ident,str):raise ValueError('Страж не найден.')
+                personal=personal_guard(chat,actor)
+                personal=personal if personal and ident==personal['id'] else None
                 guard=db.connection.execute('SELECT * FROM slave_guards WHERE id=? AND chat=? AND owner=?',(ident,chat,actor)).fetchone()
-                if not guard:raise ValueError('Это не твой страж.')
+                if not guard and not personal:raise ValueError('Это не твой страж.')
                 if cmd=='guard_release':
+                    if personal:raise ValueError('Личного стража нельзя отпустить. Его можно снять с поста.')
                     db.connection.execute('DELETE FROM slave_guards WHERE id=?',(ident,))
                 else:
                     worker=body.get('worker')
@@ -280,8 +330,12 @@ async def action(db, chat, actor, body):
                     if own:
                         db.connection.execute('UPDATE slave_guards SET worker=NULL,acquired=NULL WHERE chat=? AND owner=? AND worker=?',
                                               (chat,actor,worker))
-                    db.connection.execute('UPDATE slave_guards SET worker=?,acquired=? WHERE id=?',
-                                          (worker,own['acquired_at'] if own else None,ident))
+                    acquired=own['acquired_at'] if own else None
+                    if guard:
+                        db.connection.execute('UPDATE slave_guards SET worker=?,acquired=? WHERE id=?',(worker,acquired,ident))
+                    elif own and personal:
+                        db.connection.execute('INSERT INTO slave_guards(id,chat,owner,source,name,worker,acquired) VALUES(?,?,?,?,?,?,?)',
+                                              (ident,chat,actor,personal['source'],personal['name'],worker,acquired))
                 result=dict(notice='Страж отпущен.' if cmd=='guard_release' else 'Назначение сохранено.')
             else:raise ValueError('Неизвестное действие стражей.')
             db.connection.execute('INSERT INTO slave_guard_requests VALUES(?,?,?,?,?)',(chat,actor,nonce,mark,json.dumps(result)))

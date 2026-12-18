@@ -63,6 +63,9 @@ def family(s):
     if ident.startswith('guild_') and ident[6:] in guild_families:return guild_families[ident[6:]]
     guild={'guild_stab':'slash','guild_net':'paint','guild_fang':'beast','guild_hex':'mana','guild_smash':'impact','guild_bone':'death','guild_soul':'death','guild_claw':'beast','guild_fire':'fire','guild_ice':'ice','guild_lightning':'lightning'}
     if ident in guild:return guild[ident]
+    if ident.startswith('aven_'):
+        return {'aven_fountain':'casino_cards','aven_stakes':'casino_dice','aven_invest':'casino_slots',
+                'aven_roulette':'casino_roulette','aven_loaded':'casino_jackpot','aven_collect':'casino_dice'}.get(ident,'casino_cards')
     branch, cls = s.get("branch", ""), s.get("class_id")
     if ident.startswith('nz_'):
         from arena_nazarick_patterns import identity
@@ -242,7 +245,7 @@ def profile(skill):
         style=STYLES[kind],
         skill=skill,
         basic=skill.get("base_id") == "bum_punch" and skill.get("name") == "Удар бомжа",
-        strikes=clamp(skill.get("strikes", 1), 1, 6),
+        strikes=clamp(skill.get("strikes", 1), 1, 7 if skill.get('base_id')=='aven_loaded' else 6),
         kit=skill.get("base_id", "").startswith("kit_"),
         moon=skill.get("base_id") == "arch_hunter_moon",
         hunterShot=skill.get("base_id") == "hunter_shot",
@@ -434,7 +437,7 @@ def defense(p, stats, seed, enabled=None, preparation=1):
     )
     if p['skill'].get('base_id') == 'chaplain_p4_1':
         count = 4
-    if p['kind']=='casino_jackpot':count=6
+    if p['kind']=='casino_jackpot':count=max(6,p['strikes'])
     if p['kind']=='casino_dice':count=4
     from arena_nazarick_patterns import schedule
     if p["basic"]:
@@ -495,7 +498,7 @@ def defense(p, stats, seed, enabled=None, preparation=1):
         for i in range(count)
     ]
     if p['kind']=='casino_jackpot':
-        for i,event in enumerate(events):event['at']=preparation+.18+i*4.1/5
+        for i,event in enumerate(events):event['at']=preparation+.18+i*4.1/max(1,count-1)
     return dict(
         p=p,
         d=d,

@@ -98,7 +98,11 @@ def _plan(data, skills):
         if 'sides' in data:
             from arena_npc_ai import choose_skill
             target = 'a' if key == 'b' else 'b'
-            sid = choose_skill(dict(pair(fighters[key], fighters[target]), active_side='a'), 'a', skills)
+            if fighters[key].get('aventurine'):
+                from arena_aventurine import choose
+                sid = choose(fighters[key])
+            else:
+                sid = choose_skill(dict(pair(fighters[key], fighters[target]), active_side='a'), 'a', skills)
             if sid in skills and skills[sid].hostile:
                 target = summons.choose_target(brood, target, fighters[key].get('own_turns', 0), claimed)
             intent = dict(kind='attack', skill=sid, targets=[target])
@@ -445,7 +449,11 @@ def _settle_group(data, skills, rng):
                 if event['skill'] == 'potion':
                     use_healing_potion(pair(f, target), 'a')
                 _tick(f)
-                _log(data, key, key, 'Пропуск хода.' if event.get('timeout') else 'Поддержка применена.', damage=0, hit=False)
+                dice=''
+                if key=='a' and event['skill']=='defend' and not event.get('timeout') and target.get('aventurine'):
+                    from arena_aventurine import settle_wager
+                    dice=settle_wager(f,target,2,rng)
+                _log(data, key, event['target'] if dice else key, dice or ('Пропуск хода.' if event.get('timeout') else 'Поддержка применена.'), damage=0, hit=False)
             else:
                 state = pair(f, target)
                 try:

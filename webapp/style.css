@@ -312,3 +312,4 @@ dialog.audio-dialog,dialog.stats-dialog,dialog.holdings-dialog{
 .raid-dialogue[data-boss="winter_mandarin"] .raid-dialogue-portrait{background:#462f28 url('/static/assets/winter-v2/boss.webp') center/contain no-repeat}
 .raid-dialogue[data-boss="winter_mandarin"][data-phase="2"] .raid-dialogue-portrait{background-image:url('/static/assets/winter-v2/boss-2.webp')}
 .raid-dialogue[data-boss="winter_mandarin"][data-phase="3"] .raid-dialogue-portrait{background-image:url('/static/assets/winter-v2/boss-3.webp')}
+.battle .field .sprite.enemy.class-aventurine_guard{width:44%;right:4%;scale:-1 1}

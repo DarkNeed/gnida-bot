@@ -21,6 +21,7 @@ RAID_QTE_SUBMIT_GRACE = 4
 
 
 def strike_count(skill):
+    if 'seven_strike' in skill.tags:return 7
     if 'five_strike' in skill.tags:return 5
     return (
         6
@@ -158,7 +159,8 @@ def challenge(kind, attacker, target, skill, actor, *, skills=None):
                         effective_stat(a, "magic_attack"),
                     )
                     if "hybrid_attack" in skill.tags
-                    else effective_stat(a, (skill.damage_type or "magic") + "_attack")
+                    else effective_stat(a, 'magic_defense' if 'aven_defense_scaling' in skill.tags and a.get('aventurine')
+                                        else (skill.damage_type or "magic") + "_attack")
                 ),
                 enemyAccuracy=accuracy,
             ),

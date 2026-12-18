@@ -1200,6 +1200,7 @@ def battle_status_snapshot(state: dict) -> dict:
             "final_state": deepcopy(side.get("final_state", {})),
             "mastery_state": deepcopy(side.get("mastery_state", {})),
             "casino_state": deepcopy(side.get("casino_state", {})),
+            **({'aventurine': deepcopy(side['aventurine'])} if side.get('aventurine') else {}),
             **({"pet": deepcopy(side["pet"]), "pet_state": deepcopy(side.get("pet_state", {}))}
                if side.get("pet") else {}),
             "effects": deepcopy(
@@ -1453,8 +1454,8 @@ def resolve_skill(
     pattern_contacts = None
     blocked_contact = False
     block_pattern = bool(qte and qte.get('pattern_dodge',{}).get('mode')=='block')
-    strike_count = 6 if 'six_strike' in skill.tags else 5 if 'five_strike' in skill.tags else 3 if 'three_strike' in skill.tags else 2
-    if any(tag in skill.tags for tag in ('six_strike','five_strike','three_strike','two_strike')) and skill.damage_type:
+    strike_count = 7 if 'seven_strike' in skill.tags else 6 if 'six_strike' in skill.tags else 5 if 'five_strike' in skill.tags else 3 if 'three_strike' in skill.tags else 2
+    if any(tag in skill.tags for tag in ('seven_strike','six_strike','five_strike','three_strike','two_strike')) and skill.damage_type:
         # One paid action, six independent accuracy/evasion checks. The total
         # power, buffs and critical multiplier still belong to the whole action.
         rolls = [roll] + [rng.random() * 100 for _ in range(strike_count-1)]
@@ -1529,9 +1530,17 @@ def resolve_skill(
     if ("once_per_battle" in skill.tags or 'once_on_hit' in skill.tags and hit) and skill_id not in actor.get('used_skills', []):
         actor.setdefault("used_skills", []).append(skill_id)
     order_note = obey_enemy_prescript(actor, skill_id,target,raid_context)
-    damage, brood_absorbed = 0, 0
+    damage, brood_absorbed, ward_absorbed = 0, 0, 0
+    def ward_damage(value):
+        nonlocal ward_absorbed
+        if target.get('aventurine'):
+            from arena_aventurine import absorb
+            value, ward_absorbed = absorb(target,value)
+        return value
     if hit and skill.damage_type:
         attack = effective_stat(actor, skill.damage_type + "_attack")
+        if 'aven_defense_scaling' in skill.tags and actor.get('aventurine'):
+            attack = effective_stat(actor, 'magic_defense')
         if 'hybrid_attack' in skill.tags:
             attack = max(effective_stat(actor,'physical_attack'),effective_stat(actor,'magic_attack'))
         defense = effective_stat(target, skill.damage_type + "_defense") * (1 - pierce)
@@ -1606,6 +1615,7 @@ def resolve_skill(
             potential=sum(c['potential'] for c in pattern_contacts)
             remaining=gear.incoming(target,final_incoming(target,simultaneous_damage(target,rpg_incoming(target,potential,rpg_branch(target))),actor,raid_context),gear_action_id) if potential else 0
             remaining, brood_absorbed = cult.incoming(target, remaining)
+            remaining = ward_damage(remaining)
             redirected=potential-remaining
             for c in pattern_contacts:
                 held=min(redirected,c['potential']);redirected-=held
@@ -1630,6 +1640,7 @@ def resolve_skill(
             potential=sum(budget[i] for i,p in enumerate(strike_results) if p['hit'])
             remaining = gear.incoming(target,final_incoming(target,simultaneous_damage(target,potential),actor,raid_context),gear_action_id)
             remaining, brood_absorbed = cult.incoming(target, remaining)
+            remaining = ward_damage(remaining)
             redirected = potential - remaining
             for i, part in enumerate(strike_results):
                 if part["hit"]:
@@ -1645,6 +1656,7 @@ def resolve_skill(
             damage=final_incoming(target,damage,actor,raid_context)
             damage=gear.incoming(target,damage,gear_action_id)
             damage, brood_absorbed = cult.incoming(target, damage)
+            damage = ward_damage(damage)
             target["hp"] = max(0, target["hp"] - damage)
     if _damage_reference:
         return dict(damage=0, critical=False, last_strike_scale=1)
@@ -1675,6 +1687,8 @@ def resolve_skill(
         from arena_chaplain import AMENDMENT_COOLDOWN
         actor['cooldowns'][skill_id] = AMENDMENT_COOLDOWN
     effects_text = []
+    if ward_absorbed:
+        effects_text.append(f'щит Авантюрина поглотил {ward_absorbed} HP')
     if brood_absorbed:
         effects_text.append(f"{cover_name} принял {brood_absorbed} урона"
                             + ("" if cult.cover_view(target) else " и погиб"))
@@ -1693,6 +1707,11 @@ def resolve_skill(
             if rng.random() >= effect.get("chance", 1):
                 continue
             recipient = target if effect.get("target") == "enemy" else actor
+            if recipient is target and target.get('aventurine') and effect['kind']=='stun':
+                from arena_aventurine import resist
+                if resist(target,effect):
+                    effects_text.append('Гарантированная ставка отразила контроль')
+                    continue
             if recipient.get('nzd_guardian') or recipient.get('nzd_legacy'):
                 from arena_nazarick_guardians import allows_effect
                 if not allows_effect(recipient,effect):continue
@@ -1871,6 +1890,9 @@ def resolve_skill(
             plague_healed_seen.add(id(who))
     pet_notes+=relic_after_action(actor,skill,min(before[other]['hp'],damage))
     pet_notes+=gear.after_action(actor,target,skill,min(before[other]['hp'],damage),before[other]['hp'],gear_summon_before,gear_action_id)
+    if actor.get('aventurine') or target.get('aventurine'):
+        from arena_aventurine import after_action as aventurine_action
+        effects_text.extend(aventurine_action(actor,target,skill,hit,strike_results,rng))
     text = f"{skill.name}: " + (
         f"−{damage} HP"
         if damage

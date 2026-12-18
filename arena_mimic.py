@@ -82,7 +82,7 @@ def _descriptor(skill,actor):
 
 def compile_copy(skill,actor,target):
     """Flatten prepared class charges, not the class's ongoing mechanics."""
-    if skill.skill_id in EXCLUDED or skill.skill_id.startswith('mimic_'):
+    if skill.skill_id in EXCLUDED or skill.skill_id.startswith('mimic_') or 'guard_exclusive' in skill.tags:
         return None
     effects=[]
     for effect in skill.effects:

@@ -104,6 +104,8 @@ async def battle_view(db, row: dict, actor: int) -> dict:
     from arena_cosmetics import public_hat_art
     classes, skills = await db.get_fighter_catalog()
     state = json.loads(row["state_json"]) if row["state_json"] else None
+    from arena_aventurine import battle_catalog
+    skills = battle_catalog(skills,state)
     names = {}
     users = {}
     owners = {row['a_owner'], row['b_owner']}
@@ -167,6 +169,12 @@ async def battle_view(db, row: dict, actor: int) -> dict:
                 await db.arena_character_sprite_info(row[key + "_fighter"] or 0,row.get(key+'_character_slot',1),
                                                     hat_art=public_hat_art(side))
             )
+            if side.get('aventurine'):
+                from arena_aventurine import NAME, TITLE, PHASE_SPRITES, sprite
+                art=sprite(side['aventurine']['phase'])
+                side.update(name=NAME,class_name=TITLE,resource_name='Фишки',sprite='mage',sprite_url=art,
+                            class_avatar_url=art,phase_sprites=PHASE_SPRITES,class_rarity='epic',class_rarity_name=RARITY_LABELS['epic'])
+                names[key+'_fighter']=NAME
             side["skill_details"] = []
             from arena_rpg import prayer_actions
             for s in side["loadout"] + prayer_actions(side):

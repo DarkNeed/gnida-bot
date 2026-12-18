@@ -6,9 +6,10 @@ import arena_unified_queue as queue
 from arena_summons import is_key as is_summon_key
 
 
-def catalog(db):
+def catalog(db, data=None):
     from arena_raid_engine import BOSS_SKILLS
-    return {**BOSS_SKILLS, **db._fighter_catalog_locked()[1]}
+    from arena_aventurine import battle_catalog
+    return battle_catalog({**BOSS_SKILLS, **db._fighter_catalog_locked()[1]},data)
 
 
 def _save(db, scope, row, data):
@@ -56,7 +57,7 @@ def _flows(db, scope, row, data, skills):
 
 
 def drive(db, scope, row, data):
-    skills = catalog(db)
+    skills = catalog(db,data)
     queue.advance(data, skills)
     _save(db, scope, row, data)
     if not data.get('finished') and not data.get('nazarick', {}).get('blessing_offer'):
@@ -81,7 +82,7 @@ def direct(db, row, actor, revision, sid, choice_id=None, target=None, *, interc
     if intercept:
         if not isinstance(source, str) or choice_id is None or choice_id != queue.choice(data, key):
             raise ValueError('Выбор уже изменился. Обнови бой.')
-        queue.intercept(data, actor, source, catalog(db))
+        queue.intercept(data, actor, source, catalog(db,data))
         _save(db, 'battle', row, data)
         db.connection.execute('UPDATE arena_battles SET deadline=? WHERE token=?', (row['deadline'], row['token']))
         return
@@ -103,7 +104,7 @@ def direct(db, row, actor, revision, sid, choice_id=None, target=None, *, interc
     if sid == 'casino_all_in' and not data['sides'][key].get('rp_sandbox'):
         from arena_casino_chance import native_roulette
         native_roulette(db, 'battle', row['token'], actor)
-    skills = catalog(db)
+    skills = catalog(db,data)
     db._qte_snapshot_locked('battle', row, data)
     if target is not None and not is_summon_key(target):
         raise ValueError('Некорректная цель.')
@@ -179,7 +180,7 @@ def complete(db, flow, stage, result):
 
 def expire(db, scope, row, data):
     """Only ready humans time out; never consume a committed cast twice."""
-    skills = catalog(db)
+    skills = catalog(db,data)
     queue.initialize(data, skills)
     if data.get('_queue_wait'):
         drive(db, scope, row, data)

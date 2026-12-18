@@ -1,6 +1,10 @@
+from contextlib import closing
 import json
 import secrets
+import sqlite3
+import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import arena_city_guilds as cities
@@ -147,3 +151,40 @@ class CityAndGuardTests(unittest.IsolatedAsyncioTestCase):
         enemy['hp']=35
         self.assertEqual(guards.contract_chance(actor,enemy),10)
         self.assertEqual(guards.contract_chance({'level':15},enemy),45)
+
+    async def test_escape_halves_the_fight_snapshot_and_surrender_counts_for_a_day(self):
+        self.db.connection.execute('INSERT INTO ownership(chat_id,slave_id,owner_id,acquired_at) VALUES(-100,20,10,1)')
+        self.db.connection.commit()
+        from arena_engine import create_battle_state
+        from arena_wasteland import enemy_source
+        source=self.db._arena_source_locked(-100,20,20,False,True)
+        ordinary=create_battle_state(source,enemy_source(5))['sides']['a']
+        ts=int(time.time())
+        with patch('arena_slave_guards.time.time',return_value=ts):
+            result=await self.guard_action(20,'guard_escape')
+            row=self.db._arena_row_locked(result['battle'])
+            battle=json.loads(row['state_json'])
+            fighter=battle['sides']['a']
+            for key,value in ordinary['stats'].items():
+                expected=int(value/2) if key in ('max_hp','resource_max','resource_regen') else round(value/2,3)
+                self.assertEqual(fighter['stats'][key],expected,key)
+            self.assertEqual(fighter['hp'],fighter['stats']['max_hp'])
+            self.assertEqual(fighter['resource'],fighter['stats']['resource_max'])
+            self.assertEqual(self.db._arena_source_locked(-100,20,20,False,True),source)
+            await self.db.arena_interactive_action(row['token'],20,row['revision'],'skill','surrender')
+            self.assertEqual(guards.public(self.db,-100,20)['escape']['next'],ts+86400)
+        with patch('arena_slave_guards.time.time',return_value=ts+86399):
+            with self.assertRaisesRegex(ValueError,'24 часа'):
+                await self.guard_action(20,'guard_escape')
+        with patch('arena_slave_guards.time.time',return_value=ts+86400):
+            self.assertNotEqual((await self.guard_action(20,'guard_escape'))['battle'],result['battle'])
+
+    def test_old_guard_deadline_is_extended_once(self):
+        with closing(sqlite3.connect(':memory:')) as connection:
+            connection.execute('CREATE TABLE slave_guard_attempts(chat INTEGER,worker INTEGER,next INTEGER,losses INTEGER,PRIMARY KEY(chat,worker))')
+            connection.execute('INSERT INTO slave_guard_attempts VALUES(-100,20,?,1)',(20000+8*3600,))
+            db=SimpleNamespace(connection=connection)
+            guards.connect(db)
+            guards.connect(db)
+            self.assertEqual(connection.execute('SELECT next,losses,attempted_at FROM slave_guard_attempts').fetchone(),
+                             (20000+86400,1,20000))
