@@ -35,7 +35,7 @@ class NpcTests(unittest.IsolatedAsyncioTestCase):
         return await self.db.npc_action(chat,actor,dict(action=action,nonce=uuid4().hex,**values))
 
     async def buy(self):
-        v=await self.db.holdings_view(-100,10);w=next(w for w in v['npc']['market'] if w['profession']!='diplomat')
+        v=await self.db.holdings_view(-100,10);w=next(w for w in v['npc']['market'] if w['profession'] not in {'diplomat','courtesan'})
         await self.act('npc_buy',id=w['id']);return w['id']
 
     def row(self,id):return self.db._npc_decode(self.db.connection.execute('SELECT * FROM fictional_workers WHERE id=?',(id,)).fetchone())
@@ -98,6 +98,24 @@ class NpcTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.db.franc_balance(-100,10),balance)
         await self.act('npc_buy',id=fresh[0]['id'],price=fresh[0]['cost'])
         self.assertEqual(await self.db.franc_balance(-100,10),balance-fresh[0]['cost'])
+
+    async def test_daily_specialists_and_direct_manager_assignment(self):
+        v=await self.db.holdings_view(-100,10)
+        market={w['profession']:w for w in v['npc']['market']}
+        self.assertEqual(len(market),6)
+        for name in ('brothelkeeper','courtesan','foreman'):
+            self.assertIn(name,market)
+            await self.act('npc_buy',id=market[name]['id'])
+        await self.db.enterprise_create(-100,10,'brothel')
+        site=next(s for s in (await self.db.holdings_view(-100,10))['sites'] if s['business_type']=='brothel')
+        manager=market['brothelkeeper']['id']
+        await self.act('npc_assign',id=manager,revision=self.row(manager)['revision'],site=site['id'],role='leader')
+        self.assertEqual(self.db._npc_leader_bonus_locked(site,self.stamp+HOUR),30)
+        foreman=market['foreman']['id']
+        with self.assertRaisesRegex(ValueError,'уже есть управляющий'):
+            await self.act('npc_assign',id=foreman,revision=self.row(foreman)['revision'],site=site['id'],role='leader')
+        self.assertEqual(self.row(foreman)['status'],'rest')
+        self.assertEqual(self.row(market['courtesan']['id'])['data']['gender'],'female')
 
     async def test_owned_totals_roster_and_tops_include_npcs_without_extra_passive_income(self):
         id=await self.buy()
@@ -499,20 +517,29 @@ class NpcTests(unittest.IsolatedAsyncioTestCase):
 
 
 class NpcSpriteTests(unittest.TestCase):
-    def test_all_twelve_assets_are_transparent_small_and_resolve_from_public(self):
+    def test_all_appearances_have_transparent_assets_resolved_from_public(self):
         from PIL import Image
+        from npc_worker_rules import ATLAS_PROFESSIONS
         root=Path(__file__).resolve().parents[1]/'webapp'
         for profession in PROFESSIONS:
-            for gender in ('male','female'):
-                with self.subTest(profession=profession,gender=gender):
+            variants=(('female','default'),('female','alt')) if profession=='courtesan' else (('male',None),('female',None))
+            for gender,variant in variants:
+                with self.subTest(profession=profession,gender=gender,variant=variant):
                     d=create(profession,gender=gender)
+                    if variant:d['portrait_variant']=variant
                     p=public(dict(id='test',data=d,status='rest',site=None,revision=0,price=100))
-                    self.assertEqual(p['appearance'],profession+'-'+gender)
+                    self.assertEqual(p['appearance'],profession+'-'+gender+('-alt' if variant=='alt' else ''))
                     self.assertNotIn('rarity',p)
                     if gender=='female':
                         self.assertIn(d['name'].split(' · ')[0],FEMALE_NAMES)
                         self.assertEqual(p['profession_name'],FEMALE_PROFESSIONS[profession])
-                    for key,size,limit in (('sprite_url',(512,768),450000),('thumbnail_url',(160,240),50000)):
+                    if profession in ATLAS_PROFESSIONS:
+                        right=variant=='alt' if variant else gender=='female'
+                        self.assertEqual(p['sprite_atlas_side'],'right' if right else 'left')
+                        assets=(('sprite_atlas_url',(768,576),200000),('thumbnail_atlas_url',(320,240),50000))
+                    else:
+                        assets=(('sprite_url',(512,768),450000),('thumbnail_url',(160,240),50000))
+                    for key,size,limit in assets:
                         path=root/p[key].removeprefix('/static/')
                         self.assertTrue(path.is_file(),path)
                         self.assertLess(path.stat().st_size,limit)
@@ -521,6 +548,18 @@ class NpcSpriteTests(unittest.TestCase):
                             self.assertEqual(img.mode,'RGBA')
                             self.assertEqual(img.getchannel('A').getextrema(),(0,255))
                             self.assertEqual(img.getpixel((0,0))[3],0)
+
+    def test_new_profession_bonuses_only_apply_in_their_context(self):
+        from npc_worker_rules import care_health_delta, efficiency, power
+        glass=create('glassblower'); porter=create('porter'); herbalist=create('herbalist')
+        for d in (glass,porter,herbalist):
+            d.update(rarity='common',health=50)
+        self.assertAlmostEqual(efficiency(glass,'workshop'),.75*1.38*.5)
+        self.assertAlmostEqual(efficiency(glass,'mine'),.75*.5)
+        self.assertEqual(power(porter),(20+4*3+8)*.5)
+        self.assertEqual(care_health_delta(herbalist,True),2)
+        self.assertEqual(care_health_delta(glass,True),1)
+        self.assertEqual(care_health_delta(herbalist,False),-2)
 
     def test_bad_or_legacy_appearance_cannot_inject_an_asset_url(self):
         d=create('miner',gender='male');d.update(gender='../../oops',appearance='https://evil.invalid/a.png')

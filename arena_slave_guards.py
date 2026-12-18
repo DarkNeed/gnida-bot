@@ -138,8 +138,14 @@ def ransom_range(db, row):
     return base//2,base*2
 
 
-def public(db, chat, actor):
+def guard_class_title(source, fallback='Страж', classes=None):
     from arena_engine import FIGHTER_CLASSES
+    from arena_archclasses import class_title
+    base=(FIGHTER_CLASSES if classes is None else classes).get(source['class_id'])
+    return class_title(source,base.name if base else fallback)
+
+
+def public(db, chat, actor):
     from arena_aventurine import CLASS, TITLE
     count, stage, capacity=profile(db,chat,actor)
     def card(r):
@@ -147,8 +153,9 @@ def public(db, chat, actor):
         own=ownership(db,chat,worker) if worker else None
         assigned=bool(own and own['owner_id']==r['owner'] and own['acquired_at']==r['acquired'])
         personal=source.get('boss')=='aventurine'
-        return dict(id=r['id'],name=r['name'],level=source['level'],class_id=CLASS if personal else source['class_id'],
-            class_name=TITLE if personal else FIGHTER_CLASSES[source['class_id']].name,worker=worker if assigned else None,personal=personal)
+        title=TITLE if personal else guard_class_title(source,r['name'])
+        return dict(id=r['id'],name=r['name'] if personal else title,level=source['level'],
+            class_id=CLASS if personal else source['class_id'],class_name=title,worker=worker if assigned else None,personal=personal)
     owned=ownership(db,chat,actor)
     attempt=db.connection.execute('SELECT * FROM slave_guard_attempts WHERE chat=? AND worker=?',(chat,actor)).fetchone()
     escape=None
@@ -203,10 +210,11 @@ def account_capture(db, row, state):
         raise ValueError('Контракт уже потрачен.')
     if state['guard_contract_result']=='signed':
         source=state['guard_recruit']
-        from arena_engine import FIGHTER_CLASSES
         if occupied_slots(db,chat,user)>=profile(db,chat,user)[2]:raise ValueError('Все слоты стражей заняты.')
+        title=guard_class_title(source,classes=db._fighter_catalog_locked()[0])
         db.connection.execute('INSERT INTO slave_guards(id,chat,owner,source,name) VALUES(?,?,?,?,?)',
-            (row['token'],chat,user,json.dumps(source,ensure_ascii=False),FIGHTER_CLASSES[source['class_id']].name))
+            (row['token'],chat,user,json.dumps(source,ensure_ascii=False),title))
+        state['guard_captured_name']=title
     state['guard_contract_accounted']=True
 
 
@@ -235,8 +243,9 @@ def _escape(db, chat, actor):
         from arena_aventurine import prepare, battle_catalog
         prepare(state['sides']['b'])
         skills=battle_catalog(skills,state)
-    state.update(guard_escape=dict(owner=owned['owner_id'],acquired=owned['acquired_at'],
-                                  name=assigned['name'] if assigned else 'Дежурный'),
+    guard_name='Дежурный' if not assigned else (
+        assigned['name'] if enemy.get('boss')=='aventurine' else guard_class_title(enemy,assigned['name'],classes))
+    state.update(guard_escape=dict(owner=owned['owner_id'],acquired=owned['acquired_at'],name=guard_name),
                  turn_timer_seconds=0,qte_modes={str(actor):db._qte_enabled_locked(actor)})
     initialize(state,skills)
     token=secrets.token_urlsafe(16)

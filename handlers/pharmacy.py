@@ -20,7 +20,8 @@ KINDS = {'normal': '', 'side': ' · побочка', 'rare': ' · редкий �
 def scene_message(result):
     if 'error' in result:
         return html.escape(result['error'])
-    title = f'💊 <b>{html.escape(result["name"])}</b>'
+    icon = '🎵' if result.get('product') == 'amphetamine' else '💊'
+    title = f'{icon} <b>{html.escape(result["name"])}</b>'
     story = html.escape(result['story'])
     if not result['caption']:
         return f'{title}\n\n{story}'

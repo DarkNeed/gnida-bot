@@ -147,8 +147,8 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
     async def test_mobile_route_auth_and_telegram_commands(self):
         async with TestClient(TestServer(create_arena_app(self.db, self.bot, test_arena.TOKEN))) as client:
             self.assertEqual((await client.get('/pharmacy')).status, 200)
-            for key in BOOSTS:
-                version = 'v1' if key == 'cocaine' else 'v2'
+            for key in (*BOOSTS,'amphetamine'):
+                version = 'v1' if key in ('cocaine','amphetamine') else 'v2'
                 response = await client.get(f'/static/assets/pharmacy/products/{key}-{version}.webp')
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.content_type, 'image/webp')
@@ -207,6 +207,45 @@ class PharmacyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(product_for('heat', ['syrup', 'label', 'powder']), 'cocaine')
         self.assertEqual(product_for('heat', ['powder', 'syrup']), 'necroglycine')
         self.assertEqual(product_for('press', ['syrup', 'powder']), 'zigacin')
+
+    async def test_amphetamine_craft_and_one_poem_without_combat_bonus(self):
+        from pharmacy_amphetamine import SONGS
+        parts=['syrup','label','paste']
+        self.assertEqual(product_for('press',parts),'amphetamine')
+        self.assertEqual(product_for('press',list(reversed(parts))),'depressants')
+        stage=(await self.start('press',parts))['stage']
+        proof,_=self.simulate(stage)
+        with patch('pharmacy.time.time',return_value=stage['started']+21):
+            crafted=await self.db.pharmacy_action(self.chat,10,dict(op='finish',id=stage['id'],proof=proof))
+            self.assertEqual(crafted['result']['product'],'amphetamine')
+            self.assertIsNone(crafted['lots'][0]['bonus'])
+            handler=create_pharmacy_router(self.db,'TestBot',True).message.handlers[0].callback
+            message=SimpleNamespace(text='/принять Амфетамин',caption=None,chat=SimpleNamespace(type='supergroup',id=self.chat),
+                                    from_user=SimpleNamespace(id=10,is_bot=False),message_id=23,reply=AsyncMock())
+            await handler(message)
+            message.reply.assert_awaited_once()
+            title,story=message.reply.await_args.args[0].split('\n\n',1)
+            self.assertIn('Амфетамин',title)
+            self.assertIn(story,{verse for _,_,verse,_ in SONGS})
+            self.assertIsNone(self.db._pharmacy_boost_locked(10))
+
+    def test_amphetamine_catalog_has_66_distinct_multiline_verses(self):
+        from pharmacy import _scene
+        from pharmacy_amphetamine import SONGS
+
+        self.assertEqual(len(SONGS),66)
+        self.assertEqual(len({story for _,_,story,_ in SONGS}),66)
+        self.assertEqual({kind for _,kind,_,_ in SONGS},{'normal','side','rare'})
+        for strength,kind,story,caption in SONGS:
+            self.assertIn(strength,range(1,6))
+            self.assertGreaterEqual(len(story.splitlines()),4)
+            self.assertFalse(caption)
+            self.assertLess(len(scene_message(dict(product='amphetamine',name='Амфетамин',story=story,caption=caption))),4096)
+        for quality in (0,50,100):
+            previous,_,story,_=_scene('amphetamine',quality,None)
+            next_tag,_,next_story,_=_scene('amphetamine',quality,previous)
+            self.assertNotEqual(previous,next_tag)
+            self.assertNotEqual(story,next_story)
 
     async def test_cocaine_craft_and_one_chat_message_for_magic_boost(self):
         stage = (await self.start('heat', ['syrup', 'powder']))['stage']

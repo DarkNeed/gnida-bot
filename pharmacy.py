@@ -10,6 +10,7 @@ import secrets
 import time
 
 from pharmacy_lab import DIFFICULTY_FULL_COST, DIFFICULTY_START_COST, challenge_for, verdict
+from pharmacy_amphetamine import SONGS
 from pharmacy_stock import BREAK_EVEN, LEGACY_QUALITY, PharmacyStockMixin, batch_buyback
 
 COMPONENTS = {
@@ -41,6 +42,7 @@ PRODUCTS = {
     'mephedrone': dict(name='Мефедрон', note='Внутри шум. Иногда шум чего-то от тебя хочет.'),
     'heroin': dict(name='Героин', note='Режим «Не беспокоить», который включился сам.'),
     'cocaine': dict(name='Кокаин', note='Срочное решение всех проблем. Проблемы просят не включать их в рассылку.'),
+    'amphetamine': dict(name='Амфетамин', note='Ритм держится до рассвета. Слова живут своей жизнью.'),
     'otpusk': dict(name='Отпускол', note='Отдохнуть можно. Вернуться — по согласованию.'),
     'delay': dict(name='Отсрочин', note='Не отменяет последствия. Переносит их на рабочее время.'),
 }
@@ -135,6 +137,8 @@ def product_for(machine, parts):
     families = [COMPONENTS[p][3] for p in parts if COMPONENTS[p][3] != 'form']
     if machine == 'heat' and families[:2] == ['awake', 'void']:
         return 'cocaine'
+    if machine == 'press' and families[:2] == ['awake', 'calm']:
+        return 'amphetamine'
     lead = families[0] if families else 'form'
     return {
         'heat': {'calm': 'melatrakhin', 'awake': 'mephedrone', 'void': 'necroglycine', 'form': 'melatrakhin'},
@@ -149,12 +153,12 @@ def _reviewed_scenes():
 
 def _scene(key, quality, previous):
     rng = random.SystemRandom()
-    reviewed = _reviewed_scenes().get(key, ())
+    reviewed = SONGS if key == 'amphetamine' else _reviewed_scenes().get(key, ())
     base = SCENES.get(key, {})
     scenes = list(reviewed) + [(1 if kind == 'normal' else 3 if kind == 'side' else 5, kind, *entry)
                               for kind, rows in base.items() for entry in rows]
     roll = rng.randrange(100)
-    desired = 'rare' if base and roll < 4 + quality // 30 else 'side' if roll < 44 - quality // 4 else 'normal'
+    desired = 'rare' if (base or key == 'amphetamine') and roll < 4 + quality // 30 else 'side' if roll < 44 - quality // 4 else 'normal'
     selected = [(i, row) for i, row in enumerate(scenes) if row[1] == desired and f'{key}:{i}' != previous]
     if not selected:
         selected = [(i, row) for i, row in enumerate(scenes) if f'{key}:{i}' != previous]
@@ -364,4 +368,4 @@ class PharmacyMixin(PharmacyStockMixin):
                 self._pharmacy_remove_locked(lot['id'])
                 self._pharmacy_buff_locked(actor, key, quality, now)
                 self.connection.execute('UPDATE pharmacy_players SET last_scene=? WHERE chat=? AND actor=?', (tag, chat, actor))
-                return dict(name=PRODUCTS[key]['name'], quality=quality, story=story, caption=caption, kind=kind)
+                return dict(product=key,name=PRODUCTS[key]['name'], quality=quality, story=story, caption=caption, kind=kind)

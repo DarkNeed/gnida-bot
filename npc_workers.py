@@ -9,7 +9,10 @@ import random
 from datetime import datetime, timezone, timedelta
 from uuid import uuid4
 
-from npc_worker_rules import DAY, HOUR, PROFESSIONS, create, public, efficiency, power, appearance
+from npc_worker_rules import (
+    DAILY_SPECIALISTS, DAY, HOUR, PROFESSIONS, appearance, care_health_delta, create,
+    efficiency, management_bonus, power, public,
+)
 from slave_expeditions import EXPEDITIONS
 from workforce_events import WorkforceMixin
 
@@ -97,10 +100,20 @@ class NpcWorkersMixin(WorkforceMixin):
         return self.connection.execute('SELECT COUNT(*) FROM fictional_workers WHERE site=? AND owner=? AND chat=?',
             (site['id'],site['owner_id'],site['chat_id'])).fetchone()[0]
 
-    def _npc_leader_locked(self, site, begin, end, exclude=()):
-        return any(r['id'] not in exclude and r['site']==site['id'] and r['data'].get('role')=='leader'
-            and r['status']=='work' and r['data']['health']>=30 and r['data'].get('work_since',r['created'])<end
-            for r in (self._npc_decode(row) for row in self.connection.execute('SELECT * FROM fictional_workers WHERE chat=? AND owner=? AND site=?',(site['chat_id'],site['owner_id'],site['id']))))
+    def _npc_leader_slot_taken_locked(self, site, exclude=None):
+        return any(row['id']!=exclude and json.loads(row['data']).get('role')=='leader'
+            for row in self.connection.execute('SELECT id,data FROM fictional_workers WHERE chat=? AND owner=? AND site=?',
+                (site['chat_id'],site['owner_id'],site['id'])))
+
+    def _npc_leader_bonus_locked(self, site, end):
+        rows=self.connection.execute(
+            "SELECT * FROM fictional_workers WHERE chat=? AND owner=? AND site=? AND status='work'",
+            (site['chat_id'],site['owner_id'],site['id']))
+        for row in rows:
+            d=self._npc_decode(row)['data']
+            if d.get('role')=='leader' and d['health']>=30 and d.get('work_since',row['created'])<end:
+                return management_bonus(d,site['business_type'])
+        return 0
 
     def _npc_pause_locked(self, chat, enabled):
         stamp=now()
@@ -126,7 +139,8 @@ class NpcWorkersMixin(WorkforceMixin):
         if self.connection.execute('INSERT OR IGNORE INTO npc_stock_days VALUES(?,?)',(chat,day)).rowcount:
             self.connection.execute("DELETE FROM fictional_workers WHERE chat=? AND owner IS NULL AND status='stock'",(chat,))
             rng=random.SystemRandom()
-            for profession in rng.sample(list(PROFESSIONS),3):
+            rotating=[p for p in PROFESSIONS if p not in DAILY_SPECIALISTS]
+            for profession in (*DAILY_SPECIALISTS,*rng.sample(rotating,3)):
                 self.connection.execute('INSERT INTO fictional_workers VALUES(?,?,NULL,\'stock\',NULL,?,?,0,?,?)',
                     (uuid4().hex,chat,PROFESSIONS[profession]['price'],json.dumps(create(profession),ensure_ascii=False),now(),now()))
 
@@ -172,7 +186,7 @@ class NpcWorkersMixin(WorkforceMixin):
                 else:d['unpaid']+=1
                 if end//(6*HOUR)!=(end-HOUR)//(6*HOUR):
                     d['loyalty']=min(100,max(0,d['loyalty']+(1 if fed else -3)))
-                    d['health']=min(100,max(20,d['health']+(1 if fed else -2)))
+                    d['health']=min(100,max(20,d['health']+care_health_delta(d,fed)))
                 if r['status']=='training' and end>=d['training']['ends']:
                     target=d['training']['kind']
                     d['profession_level' if target=='work' else 'level']+=1
@@ -183,8 +197,12 @@ class NpcWorkersMixin(WorkforceMixin):
                 working=r['status']=='work' and s is not None and fed and d['health']>=30 and end>=d.get('work_since',r['created'])+HOUR and not on_break
                 if working:
                     rate=config(s)['owner_per_producer']
-                    if any(not self._enterprise_away_locked(chat,owner,w['worker_id'],end-HOUR,end) for w in leaders[s['id']]) or self._npc_leader_locked(s,end-HOUR,end):rate*=1.2
-                    if d.get('role')=='leader':rate=0
+                    if d.get('role')=='leader':
+                        rate=0
+                    else:
+                        human_leader=any(not self._enterprise_away_locked(chat,owner,w['worker_id'],end-HOUR,end) for w in leaders[s['id']])
+                        bonus=20 if human_leader else self._npc_leader_bonus_locked(s,end)
+                        rate*=1+bonus/100
                     # 1/10,000 franc precision, credited as whole francs per site/day.
                     d['remainder']+=round(rate*efficiency(d,s['business_type'])*10000)
                     gross,d['remainder']=divmod(d['remainder'],10000)
@@ -340,13 +358,19 @@ class NpcWorkersMixin(WorkforceMixin):
                 if d['appraised']:raise ValueError('Редкость уже известна и никогда не меняется.')
                 self._npc_pay_locked(chat,actor,50);d['appraised']=True
             elif action=='npc_assign':
-                from enterprises import CAPACITIES
+                from enterprises import CAPACITIES, config
                 if r['status']=='training':raise ValueError('Сначала закончи обучение.')
                 site=self._enterprise_locked(chat,actor,b.get('site'))
                 if not site:raise ValueError('Выбери своё предприятие.')
-                used=len(self._enterprise_workers_locked(site))+self._npc_count_locked(site)-(1 if r['site']==site['id'] else 0)
+                role=b.get('role','worker')
+                if role not in ('worker','leader'):raise ValueError('Выбери должность.')
+                workers=self._enterprise_workers_locked(site)
+                used=len(workers)+self._npc_count_locked(site)-(1 if r['site']==site['id'] else 0)
                 if used>=CAPACITIES[site['level']]:raise ValueError('Нет свободных рабочих мест.')
-                r['site']=site['id'];r['status']='work';d['role']='worker';d['work_since']=stamp
+                if role=='leader' and (any(w['role']==config(site)['leader_role'] for w in workers)
+                    or self._npc_leader_slot_taken_locked(site,r['id'])):
+                    raise ValueError('У этого предприятия уже есть управляющий.')
+                r['site']=site['id'];r['status']='work';d['role']=role;d['work_since']=stamp
             elif action=='npc_rest':
                 if r['status']=='training':raise ValueError('Обучение уже оплачено; дождись окончания.')
                 r['status']='rest';r['site']=None

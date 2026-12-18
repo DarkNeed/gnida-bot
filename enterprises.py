@@ -170,7 +170,7 @@ class EnterpriseMixin(EnterpriseProtectionMixin, NpcWorkersMixin, SlaveFinanceMi
                 producers=producers[:CAPACITIES[site['level']]-len(leaders)]
             present=[w for w in (*leaders,*producers) if not self._enterprise_away_locked(chat,owner,w['worker_id'],begin,end)]
             live_leaders=[w for w in leaders if w in present]
-            bonus=sum(20//(2**i) for i in range(min(5,len(live_leaders)))) if legacy else (20 if live_leaders or self._npc_leader_locked(site,begin,end) else 0)
+            bonus=sum(20//(2**i) for i in range(min(5,len(live_leaders)))) if legacy else (20 if live_leaders else self._npc_leader_bonus_locked(site,end))
             bonus+=sum(manager_bonus(identity_at(identity_context[w['worker_id']],begin)) for w in live_leaders[:1])
             active=[w for w in present if w['role']==cfg['producer_role'] and w['last_seen'] is not None and end<=w['last_seen']+BUSINESS_ACTIVE_SECONDS]
             inactive=sum(w['role']==cfg['producer_role'] for w in present)-len(active)
@@ -243,7 +243,7 @@ class EnterpriseMixin(EnterpriseProtectionMixin, NpcWorkersMixin, SlaveFinanceMi
                 others=[w for w in rows if w['worker_id']!=worker]
                 if role is not None:
                     if len(others)+self._npc_count_locked(site)>=CAPACITIES[site['level']]:return 'full'
-                    if role==cfg['leader_role'] and (any(w['role']==role for w in others) or self._npc_leader_locked(site,now(),now()+1)):return 'leader_full'
+                    if role==cfg['leader_role'] and (any(w['role']==role for w in others) or self._npc_leader_slot_taken_locked(site)):return 'leader_full'
                 timestamp=now()
                 self._enterprise_settle_owner_locked(chat,owner,timestamp)
                 current=self.connection.execute('SELECT * FROM business_workers WHERE chat_id=? AND owner_id=? AND worker_id=?',(chat,owner,worker)).fetchone()

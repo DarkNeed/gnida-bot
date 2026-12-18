@@ -300,6 +300,40 @@ class CityAndGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(guards.protected(self.db,-100,20))
         self.assertEqual(self.db._force_enslave_locked(-100,20,10),'protected_slave')
 
+    async def test_phoenix_guard_identity_new_and_preexisting(self):
+        from arena_wasteland import enemy_source
+        from arena_web import battle_view
+        from random import Random
+
+        enemy=next(e for seed in range(20)
+            if (e:=enemy_source(20,rng=Random(seed),enabled_classes={'warrior'}))['archclass_id']=='warrior_berserker')
+        await self.guard_action(10,'guard_buy')
+        await self.db.arena_combat_settings(10,enabled=False)
+        with patch('arena_store.enemy_source',return_value=enemy):
+            row=await self.db.arena_wasteland(-100,10)
+        state=json.loads(row['state_json'])
+        state['sides']['b']['hp']=1
+        state['sides']['a']['hp']=1000
+        with self.db.connection:
+            self.db.connection.execute('UPDATE arena_battles SET state_json=? WHERE token=?',(json.dumps(state),row['token']))
+        result=await self.db.arena_interactive_action(row['token'],10,row['revision'],'skill',guards.CONTRACT)
+        saved=json.loads(result['state_json'])
+        self.assertEqual(result['status'],'finished',saved.get('log'))
+        self.assertEqual(saved['guard_captured_name'],'Феникс')
+        guard=guards.employees(self.db,-100,10)[0]
+        self.assertEqual(guard['name'],'Феникс')
+        self.assertEqual(json.loads(guard['source']),enemy)
+        with self.db.connection:
+            self.db.connection.execute('UPDATE slave_guards SET name=? WHERE id=?',('Воин',guard['id']))
+            self.db.connection.execute('INSERT INTO ownership(chat_id,slave_id,owner_id,acquired_at) VALUES(-100,20,10,1)')
+        card=guards.public(self.db,-100,10)['guards'][0]
+        self.assertEqual((card['name'],card['class_name']),('Феникс','Феникс'))
+        await self.guard_action(10,'guard_assign',guard=guard['id'],worker=20)
+        self.assertEqual(guards.public(self.db,-100,20)['escape']['guard']['name'],'Феникс')
+        escape=await self.guard_action(20,'guard_escape')
+        view=await battle_view(self.db,self.db._arena_row_locked(escape['battle']),20)
+        self.assertEqual(view['state']['sides']['b']['name'],'Феникс')
+
     async def test_ransom_is_optional_and_stale_price_cannot_charge(self):
         self.db.connection.execute('INSERT INTO ownership(chat_id,slave_id,owner_id,acquired_at) VALUES(-100,20,10,1)')
         self.db.connection.commit()

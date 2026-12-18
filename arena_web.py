@@ -149,7 +149,13 @@ async def battle_view(db, row: dict, actor: int) -> dict:
                     else "Элитное отражение" if state.get('mirror_elite')
                     else "Зеркало" if state.get("mirror_token") else "Пустошь"
                 )
-                side["name"] = f"{state['rank_echo']['name']} · ИИ" if state.get('rank_echo') else f"{prefix} · {class_title(side, cls.name)}"
+                title = class_title(side, cls.name)
+                if state.get('rank_echo'):
+                    side["name"] = f"{state['rank_echo']['name']} · ИИ"
+                elif state.get('guard_escape') and prefix != 'Дежурный' and not side.get('aventurine'):
+                    side["name"] = title
+                else:
+                    side["name"] = f"{prefix} · {title}"
                 names["b_fighter"] = side["name"]
             side["archclass"] = archclass_view(side)
             side['mastery'] = mastery_view(side)

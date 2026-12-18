@@ -25,3 +25,5 @@
 .holdings-dialog>.npc-portrait img{height:100%;width:100%;object-fit:contain}
 @media(max-width:700px){.npc-portrait{width:110px}.npc-portrait img{height:220px}}
 @media(max-width:480px){.npc-roster-avatar{width:42px;height:64px}.npc-portrait{width:100px}.holdings-dialog>.npc-portrait{height:280px}}
+.npc-worker-atlas{display:block;aspect-ratio:var(--ratio);width:100%;flex:none;background:var(--atlas) var(--side) center/var(--sheet-width) 100% no-repeat}
+.holdings-dialog>.npc-portrait .npc-worker-atlas{width:min(100%,180px)}
